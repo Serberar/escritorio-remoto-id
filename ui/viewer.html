@@ -5,6 +5,7 @@
 <body class="viewer">
 <header id="bar" hidden>
   <select id="screens" aria-label="Pantalla"></select>
+  <select id="zoom" aria-label="Zoom" title="También con Ctrl + rueda del ratón"><option value="fit">Ajustar</option><option value="1">100 %</option><option value="1.5">150 %</option><option value="2">200 %</option><option value="custom" hidden></option></select>
   <select id="quality" aria-label="Calidad"><option value="sharp">Máxima nitidez</option><option value="balanced" selected>Equilibrado</option><option value="fast">Conexión lenta</option></select>
   <select id="keys" aria-label="Enviar teclas"><option value="">Enviar teclas</option><option value="MetaLeft">Windows</option><option value="AltLeft+Tab">Alt+Tab</option><option value="AltLeft+F4">Alt+F4</option><option value="ControlLeft+ShiftLeft+Escape">Administrador de tareas</option><option value="MetaLeft+KeyD">Mostrar escritorio</option><option value="MetaLeft+KeyE">Explorador</option><option value="MetaLeft+KeyR">Ejecutar</option></select>
   <button id="file">Enviar archivo</button><button id="folder">Recibidos</button><button id="chat">Chat</button>

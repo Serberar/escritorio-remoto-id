@@ -36,12 +36,31 @@ api.on('viewer:frame', (buf) => {
   const ack = () => (dec && dec.decodeQueueSize > 3 ? setTimeout(ack, 15) : msg({ t: 'v-ack', seq }));
   ack();
 });
+// Zoom: 'fit' ajusta a la ventana; un número es la escala sobre los píxeles reales del otro equipo (1 = 100 %).
+let zoom = 'fit';
+const fitScale = () => { const b = $('stage'); return Math.min(b.clientWidth / canvas.width, b.clientHeight / canvas.height); };
 function layout() {
-  const box = $('stage').getBoundingClientRect();
   if (!canvas.width) return;
-  const k = Math.min(box.width / canvas.width, box.height / canvas.height);
+  const k = zoom === 'fit' ? fitScale() : zoom / devicePixelRatio;
+  $('stage').classList.toggle('zoomed', zoom !== 'fit');
   canvas.style.width = Math.floor(canvas.width * k) + 'px';
   canvas.style.height = Math.floor(canvas.height * k) + 'px';
+}
+/** Cambia el zoom dejando quieto el punto (x, y) de la ventana. */
+function setZoom(z, x, y) {
+  const st = $('stage'), before = canvas.getBoundingClientRect(), box = st.getBoundingClientRect();
+  x ??= box.left + box.width / 2; y ??= box.top + box.height / 2;
+  const fx = (x - before.left) / before.width, fy = (y - before.top) / before.height;
+  zoom = z === 'fit' || z / devicePixelRatio <= fitScale() * 1.01 ? 'fit' : Math.min(z, 4);
+  const sel = $('zoom'), custom = sel.querySelector('[value=custom]');
+  const named = [...sel.options].find((o) => o.value === String(zoom));
+  custom.hidden = !!named;
+  if (named) sel.value = named.value; else { custom.textContent = Math.round(zoom * 100) + ' %'; sel.value = 'custom'; }
+  layout();
+  if (zoom === 'fit') return;
+  const after = canvas.getBoundingClientRect();
+  st.scrollLeft += after.left + fx * after.width - x;
+  st.scrollTop += after.top + fy * after.height - y;
 }
 new ResizeObserver(layout).observe($('stage'));
 setInterval(() => {
@@ -124,6 +143,10 @@ canvas.oncontextmenu = (e) => e.preventDefault();
 canvas.onauxclick = (e) => e.preventDefault();
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
+  if (e.ctrlKey) { // Ctrl + rueda: ampliar aquí (no se envía al otro equipo)
+    const now = zoom === 'fit' ? fitScale() * devicePixelRatio : zoom;
+    return setZoom(now * Math.pow(1.0015, -e.deltaY), e.clientX, e.clientY);
+  }
   const f = e.deltaMode === 1 ? 40 : 1.2;
   if (can()) msg({ t: 'in', k: 'wheel', dx: e.deltaX * f, dy: e.deltaY * f });
 }, { passive: false });
@@ -150,6 +173,7 @@ $('keys').onchange = () => { const v = $('keys').value; $('keys').value = ''; if
 
 // ---------------------------------------------------------------- barra
 $('screens').onchange = () => { msg({ t: 'v-screen', id: $('screens').value }); canvas.focus(); };
+$('zoom').onchange = () => { const v = $('zoom').value; setZoom(v === 'fit' ? 'fit' : Number(v)); canvas.focus(); };
 $('quality').onchange = () => { msg({ t: 'v-quality', quality: $('quality').value }); canvas.focus(); };
 $('viewonly').onchange = () => { viewOnly = $('viewonly').checked; releaseAll(); canvas.classList.toggle('watch', viewOnly); canvas.focus(); };
 $('file').onclick = () => api.send('viewer:files');

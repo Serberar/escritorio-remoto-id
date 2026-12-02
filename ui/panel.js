@@ -224,8 +224,22 @@ function activeCard(s) {
       el('button', { className: 'danger', textContent: 'Desconectar', onclick: () => api.send('panel:end', s.sid) })));
   return { node, say };
 }
-api.on('panel:state', ({ list, brand }) => {
+const $ = (id) => document.getElementById(id);
+$('more').onclick = () => api.send('panel:toggle');
+let liveSids = [];
+$('cut').onclick = () => { for (const sid of liveSids) api.send('panel:end', sid); };
+api.on('panel:state', ({ list, brand, open }) => {
   applyBrand(brand);
+  // Barra: quién está conectado, siempre a la vista
+  const live = list.filter((s) => s.active), asking = list.length - live.length;
+  liveSids = live.map((s) => s.sid);
+  $('who').textContent = asking ? (asking === 1 ? 'Alguien quiere conectarse a este equipo' : `${asking} peticiones para conectarse`)
+    : live.length === 1 ? `${live[0].name} (${fmt(live[0].id)}) está conectado a este equipo` : `${live.length} personas conectadas a este equipo`;
+  $('who').title = $('who').textContent;
+  $('cut').hidden = !live.length;
+  $('more').hidden = !!asking;
+  $('more').textContent = open ? 'Ocultar' : 'Detalles';
+  document.body.classList.toggle('open', open);
   const keep = new Set(list.map((s) => s.sid));
   for (const [sid, c] of cards) if (!keep.has(sid)) { c.el.remove(); cards.delete(sid); }
   for (const s of list) {

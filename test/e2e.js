@@ -60,23 +60,32 @@ async function launch(name, port) {
     // raton: en cada opcion de pantalla (la primera, con varios monitores, es "Todas") se mueve a un punto y se compara
     const send = (m) => viewer.evaluate((x) => msg(x), m);
     const phys = () => H.a.evaluate(({ screen }) => screen.dipToScreenPoint(screen.getCursorScreenPoint()));
-    const rectOf = (sid) => H.a.evaluate(({ screen }, sid) => {
-      const rs = screen.getAllDisplays().filter((d) => sid === 'all' || String(d.id) === sid).map((d) => screen.dipToScreenRect(null, d.bounds));
-      const x = Math.min(...rs.map((r) => r.x)), y = Math.min(...rs.map((r) => r.y));
-      return { x, y, width: Math.max(...rs.map((r) => r.x + r.width)) - x, height: Math.max(...rs.map((r) => r.y + r.height)) - y };
-    }, sid);
+    const { layoutAll, toPhysical } = require('../src/layout');
+    const rectsOf = (sid) => H.a.evaluate(({ screen }, sid) => screen.getAllDisplays().filter((d) => sid === 'all' || String(d.id) === sid).map((d) => screen.dipToScreenRect(null, d.bounds)), sid);
     const before = await phys();
     const opts = await viewer.evaluate(() => [...document.getElementById('screens').options].map((o) => o.value));
     if (!opts.length) opts.push(await H.a.evaluate(({ screen }) => String(screen.getPrimaryDisplay().id)));
     for (const [i, sid] of opts.entries()) {
       if (i) { await viewer.selectOption('#screens', sid); await new Promise((r) => setTimeout(r, 400)); }
-      const r = await rectOf(sid), want = { x: r.x + r.width * 0.3, y: r.y + r.height * 0.7 };
-      await send({ t: 'in', k: 'move', x: 0.3, y: 0.7 });
-      await until(async () => { const p = await phys(); return Math.abs(p.x - want.x) < 6 && Math.abs(p.y - want.y) < 6; }, 'raton en ' + sid, 4000);
-      step('raton exacto en ' + (sid === 'all' ? 'todas las pantallas' : 'pantalla ' + sid));
+      const rs = await rectsOf(sid);
+      // "Todas": en cada monitor, un punto; uno solo: el punto 0.3/0.7
+      const points = sid === 'all' ? (() => { const l = layoutAll(rs); return l.parts.map((p) => ({ x: (p.c.x + p.c.width * 0.5) / l.width, y: (p.c.y + p.c.height * 0.5) / l.height, want: toPhysical(l, (p.c.x + p.c.width * 0.5) / l.width, (p.c.y + p.c.height * 0.5) / l.height) })); })()
+        : [{ x: 0.3, y: 0.7, want: { x: rs[0].x + rs[0].width * 0.3, y: rs[0].y + rs[0].height * 0.7 } }];
+      for (const pt of points) {
+        await send({ t: 'in', k: 'move', x: pt.x, y: pt.y });
+        await until(async () => { const p = await phys(); return Math.abs(p.x - pt.want.x) < 6 && Math.abs(p.y - pt.want.y) < 6; }, 'raton en ' + sid, 4000);
+      }
+      step('raton exacto en ' + (sid === 'all' ? 'todas las pantallas (' + points.length + ' monitores)' : 'pantalla ' + sid));
+    }
+    // vuelve a dejar el raton donde estaba, desde el monitor en el que estaba
+    for (const sid of opts.filter((x) => x !== 'all')) {
+      const [r] = await rectsOf(sid);
+      if (before.x < r.x || before.y < r.y || before.x >= r.x + r.width || before.y >= r.y + r.height) continue;
+      if (opts.length > 1) { await viewer.selectOption('#screens', sid); await new Promise((res) => setTimeout(res, 400)); }
+      await send({ t: 'in', k: 'move', x: (before.x - r.x) / r.width, y: (before.y - r.y) / r.height });
+      break;
     }
     if (opts.length > 1) { await viewer.selectOption('#screens', { index: 0 }); await new Promise((r) => setTimeout(r, 400)); }
-    { const r = await rectOf(opts[0]); await send({ t: 'in', k: 'move', x: (before.x - r.x) / r.width, y: (before.y - r.y) / r.height }); }
 
     // teclado: Mayus pulsada y soltada sola al perder el foco
     const koffi = require('koffi');

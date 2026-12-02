@@ -1,4 +1,5 @@
 'use strict';
+const { toPhysical } = require('./layout');
 /** Inyeccion de raton y teclado en Windows mediante SendInput. */
 const SIZE = 40; // sizeof(INPUT) en 64 bits
 
@@ -56,7 +57,7 @@ class Injector {
   constructor(native = loadNative()) { this.n = native; this.down = new Map(); }
   _state(s) { let d = this.down.get(s); if (!d) this.down.set(s, d = { keys: new Set(), buttons: new Set() }); return d; }
 
-  /** session.screenRect = pantalla compartida en pixeles fisicos {x,y,width,height} */
+  /** session.screenRect = pantalla compartida en pixeles fisicos {x,y,width,height}; screenLayout, varias juntas (layout.js) */
   handle(m, session) {
     const st = this._state(session);
     if (m.k === 'key') {
@@ -77,10 +78,10 @@ class Injector {
       if (x) this.n.send(mouseInput({ flags: 0x1000, data: x }));
     } else if (m.k === 'release') this.release(session);
   }
-  _move(m, { screenRect: r }) {
+  _move(m, { screenRect: r, screenLayout: lay }) {
     if (!r || !Number.isFinite(m.x) || !Number.isFinite(m.y)) return false;
     const v = this.n.virtual(), cl = (n) => Math.max(0, Math.min(1, n));
-    const px = r.x + cl(m.x) * (r.width - 1), py = r.y + cl(m.y) * (r.height - 1);
+    const { x: px, y: py } = lay ? toPhysical(lay, cl(m.x), cl(m.y)) : { x: r.x + cl(m.x) * (r.width - 1), y: r.y + cl(m.y) * (r.height - 1) };
     this.n.send(mouseInput({
       dx: Math.round(((px - v.x) * 65535) / Math.max(1, v.w - 1)), dy: Math.round(((py - v.y) * 65535) / Math.max(1, v.h - 1)), flags: MOVE,
     }));

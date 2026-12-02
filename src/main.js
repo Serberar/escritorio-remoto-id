@@ -10,6 +10,7 @@ const { Wan } = require('./wan');
 const { Config } = require('./config');
 const { RotatingFile } = require('./log');
 const { Updater } = require('./updater');
+const { layoutAll } = require('./layout');
 
 const ROOT = path.join(__dirname, '..');
 const brand = JSON.parse(fs.readFileSync(path.join(ROOT, 'branding', 'branding.json'), 'utf8'));
@@ -22,6 +23,8 @@ const UDP = (dev && Number(process.env.RD_UDP)) || brand.discoveryPort || 47601;
 
 let livePort = PORT;
 let cfg, identity, injector, server, discovery, wan, home, panel, tray;
+const PANEL = { strip: { width: 560, height: 44 }, open: { width: 400, height: 520 } };
+let panelOpen = false, panelBounds = '';
 let quitting = false, screens = [], lastClip = '', panelKey = '', panelReady = false, panelBeat = 0, netChain = Promise.resolve();
 const problems = new Map(); // origen -> texto
 const crashes = [];
@@ -249,8 +252,10 @@ function showHome() {
   home.focus();
 }
 function createPanel() {
-  // Ventana del equipo controlado: visible durante toda la sesion, no se puede cerrar.
-  panel = win('panel.html', { width: 340, height: 440, closable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, title: brand.appName + ' - sesión' });
+  // Ventana del equipo controlado: visible durante toda la sesion, no se puede cerrar ni minimizar.
+  // Es una barra fina arriba en el centro; se despliega para ver detalles, y sola si alguien pide entrar.
+  panel = win('panel.html', { ...PANEL.strip, frame: false, resizable: false, closable: false, minimizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, title: brand.appName + ' - sesión' });
+  panelBounds = '';
   panel.on('close', (e) => { if (!quitting) e.preventDefault(); });
   const mine = panel;
   panel.webContents.on('render-process-gone', (_e, d) => { if (panel === mine) panelLost(d.reason); });
@@ -327,11 +332,13 @@ async function refreshScreens() {
     const d = displays.find((x) => String(x.id) === src.display_id) || displays[i] || displays[0];
     return { id: String(d.id), sourceId: src.id, primary: d.id === primary, rect: screen.dipToScreenRect(null, d.bounds), label: `Pantalla ${i + 1}` };
   }).sort((a, b) => b.primary - a.primary);
-  // Con varios monitores, la primera opción (y la de partida) es verlos todos juntos, colocados como están.
+  // Con varios monitores, la primera opción (y la de partida) es verlos todos juntos, igualados de tamaño.
   if (screens.length > 1) {
-    const x = Math.min(...screens.map((s) => s.rect.x)), y = Math.min(...screens.map((s) => s.rect.y));
-    const rect = { x, y, width: Math.max(...screens.map((s) => s.rect.x + s.rect.width)) - x, height: Math.max(...screens.map((s) => s.rect.y + s.rect.height)) - y };
-    screens.unshift({ id: 'all', label: 'Todas las pantallas', primary: false, rect, parts: screens.map((s) => ({ sourceId: s.sourceId, x: s.rect.x - x, y: s.rect.y - y, width: s.rect.width, height: s.rect.height })) });
+    const lay = layoutAll(screens.map((s) => s.rect)), src = new Map(screens.map((s) => [s.rect, s.sourceId]));
+    screens.unshift({
+      id: 'all', label: 'Todas las pantallas', primary: false, layout: lay, rect: { x: 0, y: 0, width: lay.width, height: lay.height },
+      parts: lay.parts.map((p) => ({ sourceId: src.get(p.rect), ...p.c })),
+    });
   }
   for (const s of server?.sessions.values() ?? []) {
     if (!s.authorized) continue;
@@ -365,7 +372,7 @@ function onHostSession(s) {
   if (!panelReady) return s.end('not_ready'); // sin ventana de aviso no se admite a nadie
   s.on('granted', pushPanel);
   s.on('clip', setClip);
-  s.on('chat', (text) => toPanel('panel:chat', { sid: s.sid, text }));
+  s.on('chat', (text) => { panelOpen = true; pushPanel(); toPanel('panel:chat', { sid: s.sid, text }); });
   s.on('file', (u) => {
     toPanel('panel:file', { sid: s.sid, ...u });
     if (u.state === 'done') cfg.audit('file_' + u.dir, { peer: s.peer.id, name: u.name, size: u.size });
@@ -389,18 +396,21 @@ function startCapture(s) {
   if (!sc) return;
   s.video.screen = sc.id;
   s.screenRect = sc.rect;
+  s.screenLayout = sc.layout; // solo en "Todas": cada zona de la imagen lleva a su monitor
   toPanel('panel:start', { sid: s.sid, sourceId: sc.sourceId, parts: sc.parts, width: sc.rect.width, height: sc.rect.height, quality: s.video.quality, codecs: s.video.codecs });
 }
 function pushPanel() {
   if (!panel || panel.isDestroyed()) return;
   const list = [...(server?.sessions.values() ?? [])].filter((s) => s.authorized || asks.has(s.sid))
     .map((s) => ({ sid: s.sid, id: s.peer.id, name: s.peer.name, ip: s.remoteAddress, internet: s.internet, active: s.authorized, perms: s.perms, since: s.since }));
-  toPanel('panel:state', { list, brand });
-  if (!list.length) { panelKey = ''; panel.hide(); return; }
+  const open = panelOpen || list.some((x) => !x.active);
+  toPanel('panel:state', { list, brand, open });
+  if (!list.length) { panelKey = ''; panelOpen = false; panel.hide(); return; }
+  const wa = screen.getPrimaryDisplay().workArea, size = open ? PANEL.open : PANEL.strip;
+  const bounds = { x: wa.x + Math.round((wa.width - size.width) / 2), y: wa.y, ...size };
+  if (JSON.stringify(bounds) !== panelBounds) { panelBounds = JSON.stringify(bounds); panel.setBounds(bounds); }
   const key = list.map((x) => x.sid + x.active).join();
   if (key !== panelKey) {
-    const wa = screen.getPrimaryDisplay().workArea, [w, h] = panel.getSize();
-    panel.setPosition(wa.x + wa.width - w - 12, wa.y + wa.height - h - 12);
     panel.showInactive();
     if (list.some((x) => !x.active)) panel.flashFrame(true);
   }
@@ -409,6 +419,7 @@ function pushPanel() {
 const fromPanel = (fn) => (e, ...a) => { if (e.sender === panel?.webContents) return fn(...a); };
 const hostS = (sid) => server?.sessions.get(sid);
 ipcMain.on('panel:ready', fromPanel(() => { panelReady = true; panelBeat = Date.now(); pushPanel(); }));
+ipcMain.on('panel:toggle', fromPanel(() => { panelOpen = !panelOpen; pushPanel(); }));
 ipcMain.on('panel:beat', fromPanel(() => { panelBeat = Date.now(); }));
 ipcMain.on('panel:decide', fromPanel((sid, perms) => asks.get(sid)?.(perms || null)));
 ipcMain.on('panel:end', fromPanel((sid) => hostS(sid)?.end('host_closed')));
