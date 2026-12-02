@@ -1,6 +1,12 @@
 'use strict';
-/** Transferencia de archivos en ambos sentidos sobre el canal, con ventana de confirmacion. */
+/**
+ * Transferencia de archivos en ambos sentidos sobre el canal, con ventana de confirmacion.
+ * Todo lo que usa una ruta (comprobar, abrir, crear, renombrar, borrar) pasa por asUser: con el nucleo como SYSTEM,
+ * se hace con los permisos del usuario de la sesion (winuser.js). Leer y escribir va sobre el archivo ya abierto.
+ */
 const fs = require('node:fs');
+const { promisify } = require('node:util');
+const readFd = promisify(fs.read), writeFd = promisify(fs.write);
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { T_FILE } = require('./channel');
@@ -23,10 +29,15 @@ function uniquePath(dir, name) {
 }
 
 /** El antivirus puede retener el archivo recien escrito: se reintenta antes de darlo por fallido. */
-async function finish(part, dir, name, wanted) {
+async function finish(part, dir, name, wanted, asUser) {
   for (let i = 0; ; i++) {
-    const dest = fs.existsSync(wanted) ? uniquePath(dir, name) : wanted; // nunca se sobrescribe
-    try { await fs.promises.rename(part, dest); return dest; } catch (e) {
+    try {
+      return asUser(() => {
+        const dest = fs.existsSync(wanted) ? uniquePath(dir, name) : wanted; // nunca se sobrescribe
+        fs.renameSync(part, dest);
+        return dest;
+      });
+    } catch (e) {
       if (i >= 5) throw e;
       await new Promise((r) => setTimeout(r, 150 * 2 ** i));
     }
@@ -34,12 +45,13 @@ async function finish(part, dir, name, wanted) {
 }
 
 class FileTransfers extends EventEmitter {
-  /** accept({name,size}) -> bool|Promise<bool>; dir() -> carpeta de destino */
-  constructor(channel, { accept, dir }) {
+  /** accept({name,size}) -> bool|Promise<bool>; dir() -> carpeta de destino; asUser(fn) -> fn() con los permisos del usuario */
+  constructor(channel, { accept, dir, asUser = (fn) => fn() }) {
     super();
     this.ch = channel;
     this.accept = accept;
     this.dir = dir;
+    this.asUser = asUser;
     this.out = new Map();
     this.in = new Map();
     this.next = 1;
@@ -52,7 +64,7 @@ class FileTransfers extends EventEmitter {
   }
 
   async send(file) {
-    const st = await fs.promises.stat(file);
+    const st = this.asUser(() => fs.statSync(file));
     if (!st.isFile()) throw new Error('not_a_file');
     const fid = this.next++;
     const o = { fid, file, name: path.basename(file), size: st.size, sent: 0, acked: 0 };
@@ -62,13 +74,13 @@ class FileTransfers extends EventEmitter {
     return fid;
   }
   async _pump(o) {
-    let fh;
+    let fd = null;
     try {
-      fh = await fs.promises.open(o.file, 'r');
+      fd = this.asUser(() => fs.openSync(o.file, 'r'));
       while (o.sent < o.size && !o.dead) {
         if (o.sent - o.acked >= WINDOW) { await new Promise((r) => { o.wake = r; }); continue; }
         const buf = Buffer.alloc(Math.min(CHUNK, o.size - o.sent));
-        const { bytesRead } = await fh.read(buf, 0, buf.length, o.sent);
+        const { bytesRead } = await readFd(fd, buf, 0, buf.length, o.sent);
         if (o.dead) break; // cancelado mientras se leia
         if (!bytesRead) throw new Error('short');
         const h = Buffer.alloc(4);
@@ -81,7 +93,7 @@ class FileTransfers extends EventEmitter {
       this.ch.send({ t: 'f-end', fid: o.fid });
     } catch {
       if (this.out.delete(o.fid)) { this.ch.send({ t: 'f-abort', fid: o.fid }); this._emit(o, 'out', 'failed'); }
-    } finally { await fh?.close(); }
+    } finally { if (fd !== null) fs.close(fd, () => {}); }
   }
 
   async _msg(m) {
@@ -94,10 +106,11 @@ class FileTransfers extends EventEmitter {
         if (!(await this.accept({ name: f.name, size }))) { this.in.delete(fid); return this.ch.send({ t: 'f-reject', fid }); }
         if (this.ch.closed || !this.in.has(fid)) return;
         const dir = this.dir();
-        await fs.promises.mkdir(dir, { recursive: true });
-        f.path = uniquePath(dir, f.name);
-        f.fh = await fs.promises.open(f.path + '.part', 'wx');
-        if (!this.in.has(fid)) { await f.fh.close(); await fs.promises.unlink(f.path + '.part'); return; } // cancelado mientras se abria
+        this.asUser(() => {
+          fs.mkdirSync(dir, { recursive: true });
+          f.path = uniquePath(dir, f.name);
+          f.fd = fs.openSync(f.path + '.part', 'wx');
+        });
         this.ch.send({ t: 'f-accept', fid });
         return this._emit(f, 'in', 'progress');
       }
@@ -109,14 +122,14 @@ class FileTransfers extends EventEmitter {
       }
       case 'f-end': {
         const f = this.in.get(m.fid);
-        if (!f || !f.fh || f.finishing) return;
+        if (!f || f.fd == null || f.finishing) return;
         f.finishing = true;
         await f.pending;
         if (!this.in.has(m.fid)) return;
         if (f.got !== f.size) return this._failIn(m.fid, 'size');
-        await f.fh.close();
-        f.fh = null;
-        f.path = await finish(f.path + '.part', path.dirname(f.path), f.name, f.path);
+        fs.closeSync(f.fd);
+        f.fd = null;
+        f.path = await finish(f.path + '.part', path.dirname(f.path), f.name, f.path, this.asUser);
         this.in.delete(m.fid);
         this.ch.send({ t: 'f-done', fid: m.fid });
         return this._emit(f, 'in', 'done');
@@ -129,14 +142,14 @@ class FileTransfers extends EventEmitter {
   _chunk(buf) {
     if (buf.length < 5) return;
     const f = this.in.get(buf.readUInt32BE(0));
-    if (!f || !f.fh) return;
+    if (!f || f.fd == null) return;
     const data = buf.subarray(4), pos = f.got;
     f.got += data.length;
     if (f.got > f.size) return this._failIn(f.fid, 'size');
     f.pending = f.pending.then(async () => {
       if (!this.in.has(f.fid)) return;
       let off = 0;
-      while (off < data.length) off += (await f.fh.write(data, off, data.length - off, pos + off)).bytesWritten;
+      while (off < data.length) off += (await writeFd(f.fd, data, off, data.length - off, pos + off)).bytesWritten;
       this.ch.send({ t: 'f-ack', fid: f.fid, n: pos + data.length });
       this._emit(f, 'in', 'progress');
     }).catch(() => this._failIn(f.fid, 'io'));
@@ -158,7 +171,11 @@ class FileTransfers extends EventEmitter {
     this.in.delete(fid);
     if (!quiet) this.ch.send({ t: 'f-reject', fid });
     // Nunca se deja un archivo incompleto con el nombre final.
-    f.pending.finally(async () => { try { await f.fh?.close(); if (f.path) await fs.promises.unlink(f.path + '.part'); } catch { /* nada que limpiar */ } });
+    f.pending.finally(() => {
+      try { if (f.fd != null) fs.closeSync(f.fd); } catch { /* ya cerrado */ }
+      f.fd = null;
+      try { if (f.path) this.asUser(() => fs.unlinkSync(f.path + '.part')); } catch { /* nada que limpiar */ }
+    });
     this._emit(f, 'in', 'failed');
   }
   _emit(f, dir, state) {

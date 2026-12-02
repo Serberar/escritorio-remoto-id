@@ -134,7 +134,7 @@ class HostSession extends EventEmitter {
     this.perms = { control: !!perms.control, clipboard: !!perms.clipboard, files: !!perms.files };
     this.method = method;
     this.since = Date.now();
-    this.files = new FileTransfers(this.ch, { accept: () => this.perms.files, dir: this.deps.downloadsDir });
+    this.files = new FileTransfers(this.ch, { accept: () => this.perms.files, dir: this.deps.downloadsDir, asUser: this.deps.asUser });
     this.files.on('update', (u) => this.emit('file', u));
     this.deps.audit('session_start', { peer: this.peer.id, name: this.peer.name, ip: this.remoteAddress, internet: this.internet || undefined, method, perms: this.perms });
     this.ch.send({ t: 'granted', perms: this.perms, screens: this.deps.screens(), hostProof });
@@ -260,12 +260,12 @@ async function dialWan({ wan, id, delay = 0 }, signal) {
 
 /** Sesion en el equipo que controla. */
 class ViewerSession extends EventEmitter {
-  constructor(channel, { downloadsDir, acceptFile }) {
+  constructor(channel, { downloadsDir, acceptFile, asUser }) {
     super();
     this.ch = channel;
     this.peer = channel.peer;
     this.granted = false;
-    this.files = new FileTransfers(channel, { accept: (f) => this.granted && acceptFile(f), dir: downloadsDir });
+    this.files = new FileTransfers(channel, { accept: (f) => this.granted && acceptFile(f), dir: downloadsDir, asUser });
     this.files.on('update', (u) => this.emit('file', u));
     channel.on('message', (m) => this._msg(m).catch(() => this.end()));
     channel.on('binary', (type, buf) => { if (type === T_VIDEO && this.granted) this.emit('frame', buf); });

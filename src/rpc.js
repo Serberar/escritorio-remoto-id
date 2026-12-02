@@ -137,6 +137,8 @@ class RpcServer extends EventEmitter {
     if (method === 'viewerClose') this.vids.delete(a[0]);
     return v;
   }
+  /** Clave nueva: se echa a la interfaz conectada (cambió el usuario de la sesión). */
+  rotate(token) { this.token = Buffer.from(token); this.client?.wire.close(); }
   _closeViewers() { for (const vid of this.vids) this.core.viewerClose(vid).catch(() => {}); this.vids.clear(); }
   close() { this.srv?.close(); this.client?.wire.close(); }
 }

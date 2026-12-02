@@ -98,10 +98,10 @@ for (const [name, fails, want] of [['breve', 2, 'done'], ['permanente', 99, 'rej
     const h = await host(t), v = await grant(await view(h));
     const f = path.join(h.dir, 'av.bin');
     fs.writeFileSync(f, 'x'.repeat(100));
-    const real = fs.promises.rename;
+    const real = fs.renameSync;
     let n = 0, last;
-    fs.promises.rename = (...a) => (n++ < fails ? Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM' })) : real(...a));
-    t.after(() => { fs.promises.rename = real; });
+    fs.renameSync = (...a) => { if (n++ < fails) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return real(...a); };
+    t.after(() => { fs.renameSync = real; });
     v.on('file', (u) => { last = u.state; });
     await v.files.send(f);
     await until(() => last === want, 12_000);

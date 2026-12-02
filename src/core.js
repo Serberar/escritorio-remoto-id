@@ -39,6 +39,7 @@ class Core extends EventEmitter {
    * @param {Function} o.note           registro de errores
    * @param {number} o.port, o.udp      puertos de la red local
    * @param {Function} o.downloadsDir   carpeta de archivos recibidos
+   * @param {Function} [o.asUser]       asUser(fn): fn con los permisos del usuario de la sesión (como SYSTEM)
    * @param {object} o.ui               peticiones a la interfaz: askFile(vid, f) -> Promise<bool>
    * @param {object} o.update           { kind, portableExe, beforeApply() } o null
    * @param {boolean} o.dev
@@ -253,7 +254,7 @@ class Core extends EventEmitter {
       password: () => { const p = this.cfg.getSecret('password'); return p ? JSON.parse(p) : null; },
       allowApproval: () => this.cfg.data.settings.allowApproval,
       unattendedPerms: () => this.cfg.data.settings.unattended,
-      gate: this.gate, asks: this.askGate, injector: this.injector, downloadsDir: this.downloadsDir, screens: () => this.publicScreens(),
+      gate: this.gate, asks: this.askGate, injector: this.injector, downloadsDir: this.downloadsDir, asUser: this.asUser, screens: () => this.publicScreens(),
       audit: (e, d) => { this.cfg.audit(e, d); this.changed(); },
       askApproval: (s) => {
         let done;
@@ -396,7 +397,7 @@ class Core extends EventEmitter {
     let s;
     try {
       s = await ViewerSession.connect({
-        ...this.resolveTarget(v.target), identity: this.identity, netKey: this.netKey, name: cleanName(this.cfg.data.settings.name), downloadsDir: this.downloadsDir,
+        ...this.resolveTarget(v.target), identity: this.identity, netKey: this.netKey, name: cleanName(this.cfg.data.settings.name), downloadsDir: this.downloadsDir, asUser: this.asUser,
         acceptFile: (f) => (live() ? this.ui.askFile(vid, { name: f.name, size: f.size, peer: s.peer.name }) : false),
       });
     } catch (e) { return tell('closed', { reason: e.message }); }
