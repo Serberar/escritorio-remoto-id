@@ -88,6 +88,8 @@ class HostSession extends EventEmitter {
       // Control del equipo (bloquear, reiniciar...) y modo privacidad: solo con permiso de ratón y teclado.
       case 'power': if (this.perms.control && typeof m.a === 'string') this.emit('power', m.a); return;
       case 'privacy': if (this.perms.control) this.emit('privacy', !!m.on); return;
+      // Pizarra: trazos de quien controla sobre la pantalla (con permiso de ratón y teclado).
+      case 'ink': case 'ink-clear': if (this.perms.control) this.emit('ink', m); return;
       case 'rec': this.recording = !!m.on; this.emit('rec', this.recording); return;
       // Sonido del equipo: lo pide el visor; se para al pedirlo o al cerrar.
       case 'a-start': case 'a-stop': this.wantsAudio = m.t === 'a-start'; return this.emit('audio', this.wantsAudio);

@@ -159,6 +159,20 @@ async function launch(name, port) {
     if (!decoding) throw new Error('el sonido llega pero no se descodifica');
     step(`sonido del equipo remoto: ${packets} paquetes Opus recibidos y descodificados`);
 
+    // pizarra: un trazo dibujado en el visor aparece en el otro equipo (ventanas transparentes por monitor)
+    await viewer.click('#draw');
+    const cb = await viewer.locator('#screen').boundingBox();
+    await viewer.mouse.move(cb.x + cb.width * 0.3, cb.y + cb.height * 0.3);
+    await viewer.mouse.down();
+    for (let i = 1; i <= 10; i++) await viewer.mouse.move(cb.x + cb.width * (0.3 + i * 0.02), cb.y + cb.height * 0.3 + i * 3);
+    await viewer.mouse.up();
+    const hostApp = H.a.coreApp || H.a;
+    const inkWin = await until(() => hostApp.windows().find((w) => w.url().endsWith('ink.html')), 'ventana de pizarra', 5000);
+    const pts = await until(async () => { const n = await inkWin.evaluate(() => [...strokes.values()].reduce((a, x) => a + x.p.length / 2, 0)).catch(() => 0); return n >= 8 ? n : null; }, 'trazo en el otro equipo', 5000);
+    await viewer.click('#draw'); // salir del modo pizarra borra los trazos
+    await until(async () => (await inkWin.evaluate(() => strokes.size)) === 0, 'borrar pizarra', 5000);
+    step(`pizarra: ${pts} puntos del trazo llegan al otro equipo y se borran al salir`);
+
     // grabación: el visor graba a un .webm y el equipo controlado ve que se graba
     await viewer.click('#rec');
     await H.home.waitForSelector('.recflag:not([hidden])', { timeout: 5000 });

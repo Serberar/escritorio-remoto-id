@@ -41,6 +41,7 @@ let zoom = 'fit';
 const fitScale = () => { const b = $('stage'); return Math.min(b.clientWidth / canvas.width, b.clientHeight / canvas.height); };
 function layout() {
   if (!canvas.width) return;
+  setTimeout(placeInk);
   const k = zoom === 'fit' ? fitScale() : zoom / devicePixelRatio;
   $('stage').classList.toggle('zoomed', zoom !== 'fit');
   canvas.style.width = Math.floor(canvas.width * k) + 'px';
@@ -67,6 +68,56 @@ setInterval(() => {
   if (live) $('stats').textContent = `${frames} fps · ${((bytes * 8) / 1e6).toFixed(1)} Mbps`;
   frames = bytes = 0;
 }, 1000);
+
+// ---------------------------------------------------------------- pizarra
+// Modo pizarra: arrastrar dibuja (no se envía como ratón). Los trazos se ven aquí y en el otro equipo, y se borran solos.
+const ink = $('ink'), ig = ink.getContext('2d'), inkStrokes = [];
+let drawing = false, inkStroke = null, inkSeq = 0, inkPending = [];
+function placeInk() {
+  const st = $('stage'), r = canvas.getBoundingClientRect(), s = st.getBoundingClientRect();
+  Object.assign(ink.style, { left: r.left - s.left + st.scrollLeft + 'px', top: r.top - s.top + st.scrollTop + 'px', width: r.width + 'px', height: r.height + 'px' });
+  ink.width = Math.round(r.width * devicePixelRatio); ink.height = Math.round(r.height * devicePixelRatio);
+}
+function inkFrame() {
+  const now = performance.now();
+  ig.clearRect(0, 0, ink.width, ink.height);
+  ig.lineCap = ig.lineJoin = 'round'; ig.strokeStyle = '#e11d48'; ig.lineWidth = 3 * devicePixelRatio;
+  for (let i = inkStrokes.length - 1; i >= 0; i--) {
+    const st = inkStrokes[i], age = now - st.last;
+    if (age > 9500) { inkStrokes.splice(i, 1); continue; }
+    ig.globalAlpha = age > 8000 ? 1 - (age - 8000) / 1500 : 1;
+    ig.beginPath();
+    st.p.forEach(([x, y], j) => (j ? ig.lineTo(x * ink.width, y * ink.height) : ig.moveTo(x * ink.width, y * ink.height)));
+    ig.stroke();
+  }
+  requestAnimationFrame(inkFrame);
+}
+requestAnimationFrame(inkFrame);
+setInterval(() => { // los puntos viajan en tandas, como mucho 20 veces por segundo
+  if (!inkPending.length || !inkStroke) return;
+  msg({ t: 'ink', s: inkStroke.id, p: inkPending.flat().map((v) => Math.round(v * 10000) / 10000) });
+  inkPending = [];
+}, 50);
+$('draw').onclick = () => {
+  drawing = !drawing;
+  $('draw').classList.toggle('on', drawing);
+  canvas.classList.toggle('drawing', drawing);
+  if (!drawing && inkStrokes.length) { inkStrokes.length = 0; msg({ t: 'ink-clear' }); }
+  canvas.focus();
+};
+canvas.addEventListener('pointerdown', (e) => {
+  if (!drawing || e.button !== 0 || !perms.control) return;
+  inkStroke = { id: ++inkSeq, p: [pos(e)].map((q) => [q.x, q.y]), last: performance.now() };
+  inkStrokes.push(inkStroke);
+  inkPending.push(inkStroke.p[0]);
+}, true);
+canvas.addEventListener('pointermove', (e) => {
+  if (!drawing || !inkStroke) return;
+  const q = pos(e), pt = [q.x, q.y];
+  inkStroke.p.push(pt); inkStroke.last = performance.now();
+  inkPending.push(pt);
+}, true);
+canvas.addEventListener('pointerup', () => { if (inkStroke && inkPending.length) { msg({ t: 'ink', s: inkStroke.id, p: inkPending.flat() }); inkPending = []; } inkStroke = null; }, true);
 
 // ---------------------------------------------------------------- sonido
 let audioCtx = null, audioDec = null, audioNext = 0, soundOn = true, audioPackets = 0;
@@ -186,7 +237,7 @@ $('auth').onsubmit = (e) => { e.preventDefault(); if ($('pw').value) api.send('v
 $('again').onclick = () => { $('again').hidden = true; api.send('viewer:reconnect'); };
 
 // ---------------------------------------------------------------- raton y teclado
-const can = () => live && perms.control && !viewOnly;
+const can = () => live && perms.control && !viewOnly && !drawing;
 const pos = (e) => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
 let mv = null;
 canvas.onpointermove = (e) => {
@@ -197,7 +248,7 @@ canvas.onpointermove = (e) => {
 // Con zoom, arrastrar mueve la zona que se ve: con el botón izquierdo en "Solo ver"; controlando,
 // con el central o con Ctrl + izquierdo (el izquierdo solo es un clic en el otro equipo).
 let pan = null;
-const panStart = (e) => zoom !== 'fit' && (e.button === 1 || (e.button === 0 && (!can() || e.ctrlKey)));
+const panStart = (e) => !drawing && zoom !== 'fit' && (e.button === 1 || (e.button === 0 && (!can() || e.ctrlKey)));
 canvas.addEventListener('pointerdown', (e) => {
   if (!panStart(e)) return;
   const st = $('stage');

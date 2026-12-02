@@ -14,13 +14,14 @@
   <label class="chk" title="Mirar sin controlar: no se envían el ratón ni el teclado"><input type="checkbox" id="viewonly"> Solo ver</label>
   <label class="chk" title="Para equipos con distinta distribución de teclado: se envía la letra que escribes, no la posición de la tecla"><input type="checkbox" id="translate"> Traducir teclado</label>
   <button id="sound" title="Oír lo que suena en el otro equipo">Sonido: sí</button>
+  <button id="draw" title="Dibujar sobre la pantalla del otro equipo para señalar algo. Los trazos se borran solos a los pocos segundos.">Pizarra</button>
   <button id="rec" title="Grabar la sesión en vídeo en tu carpeta de Descargas. El otro equipo ve que se está grabando.">Grabar</button>
   <span id="noctl" class="pill off" hidden>Sin permiso de control</span>
   <span id="stats" class="muted"></span>
   <button id="full">Pantalla completa</button><button id="end" class="danger">Desconectar</button>
 </header>
 <div id="body">
-  <div id="stage"><canvas id="screen" tabindex="0" width="0" height="0"></canvas>
+  <div id="stage"><canvas id="screen" tabindex="0" width="0" height="0"></canvas><canvas id="ink"></canvas>
     <div id="overlay" class="center"><div class="card narrow"><div class="logo"></div><p id="status" role="status">Conectando...</p>
       <form id="auth" hidden><input type="password" id="pw" placeholder="Contraseña del equipo" aria-label="Contraseña" autocomplete="off"><button class="primary">Entrar</button></form>
       <button id="again" class="primary" hidden>Volver a conectar</button></div></div>

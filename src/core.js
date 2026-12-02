@@ -25,7 +25,7 @@ const { Updater, sha256File } = require('./updater');
 const { layoutAll } = require('./layout');
 
 const ROOT = path.join(__dirname, '..');
-const VMSG = new Set(['in', 'v-start', 'v-ack', 'v-key', 'v-quality', 'v-screen', 'chat', 'power', 'privacy', 'rec', 'a-start', 'a-stop']);
+const VMSG = new Set(['in', 'v-start', 'v-ack', 'v-key', 'v-quality', 'v-screen', 'chat', 'power', 'privacy', 'rec', 'a-start', 'a-stop', 'ink', 'ink-clear']);
 
 /** Nombre que ven los demás si no se cambia: el usuario de Windows y, si no se puede leer, el nombre del PC. */
 function defaultName() {
@@ -341,6 +341,7 @@ class Core extends EventEmitter {
       const sc = this.screens.find((x) => !x.parts) || this.screens[0];
       this.toPanel(on ? 'panel:audio-start' : 'panel:audio-stop', { sid: s.sid, sourceId: sc?.sourceId || sc?.parts?.[0]?.sourceId });
     });
+    s.on('ink', (m) => this.ink(s, m));
     s.on('rec', (on) => { this.cfg.audit(on ? 'rec_start' : 'rec_end', { peer: s.peer.id, name: s.peer.name }); this.pushSessions(); });
     s.on('file', (u) => {
       this.emit('host-file', { sid: s.sid, ...u });
@@ -349,6 +350,7 @@ class Core extends EventEmitter {
     s.on('close', () => {
       this.toPanel('panel:stop', { sid: s.sid });
       if (this.privacyOwner === s) this.setPrivacy(null);
+      if (!this.videoSessions().some((x) => x !== s)) this.closeInk();
       setImmediate(() => this.updateSecureCapture());
     });
     s.on('video', (m) => {
@@ -469,6 +471,45 @@ class Core extends EventEmitter {
   notifyPrivacy(on, blocked) {
     for (const x of this.server?.sessions.values() ?? []) if (x.authorized) x.ch.send({ t: 'privacy', on: on && x === this.privacyOwner, blocked: !!blocked });
   }
+  /**
+   * Pizarra: los trazos (puntos de 0 a 1 sobre la imagen que ve quien controla) se llevan a la pantalla con la
+   * misma correspondencia que el ratón y se dibujan en ventanas transparentes, una por monitor, que no reciben
+   * clics y que la captura no ve (quien controla ya los ve en su visor).
+   */
+  ink(s, m) {
+    if (m.t === 'ink-clear') { for (const w of this.inkWins || []) this.toInk(w, 'ink:clear'); return; }
+    if (!Array.isArray(m.p) || m.p.length > 400 || !Number.isInteger(m.s)) return;
+    const { toPhysical } = require('./layout');
+    const r = s.screenRect, pts = [];
+    if (!r) return;
+    for (let i = 0; i + 1 < m.p.length; i += 2) {
+      const x = Math.max(0, Math.min(1, Number(m.p[i]) || 0)), y = Math.max(0, Math.min(1, Number(m.p[i + 1]) || 0));
+      const ph = s.screenLayout ? toPhysical(s.screenLayout, x, y) : { x: r.x + x * (r.width - 1), y: r.y + y * (r.height - 1) };
+      const dip = screen.screenToDipPoint({ x: Math.round(ph.x), y: Math.round(ph.y) });
+      pts.push(dip.x, dip.y);
+    }
+    if (!this.inkWins?.length) this.openInk();
+    const id = s.sid + ':' + m.s;
+    for (const w of this.inkWins) this.toInk(w, 'ink:draw', { s: id, p: pts });
+  }
+  openInk() {
+    this.inkWins = screen.getAllDisplays().map((d) => {
+      const w = new BrowserWindow({
+        ...d.bounds, frame: false, show: false, transparent: true, backgroundColor: '#00000000', skipTaskbar: true, focusable: false, resizable: false, movable: false, hasShadow: false,
+        webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
+      });
+      w.setIgnoreMouseEvents(true);
+      w.setContentProtection(true);
+      w.setAlwaysOnTop(true, 'screen-saver');
+      w.queue = []; // lo que llega mientras carga se entrega al terminar
+      w.webContents.once('did-finish-load', () => { w.ready = true; for (const [ch, d] of w.queue) w.webContents.send(ch, d); w.queue = null; });
+      w.loadFile(path.join(ROOT, 'ui', 'ink.html'));
+      w.once('ready-to-show', () => w.showInactive());
+      return w;
+    });
+  }
+  toInk(w, ch, d) { if (w.isDestroyed()) return; if (w.ready) w.webContents.send(ch, d); else w.queue?.push([ch, d]); }
+  closeInk() { for (const w of this.inkWins || []) if (!w.isDestroyed()) w.destroy(); this.inkWins = []; }
   /** Wake-on-LAN a un equipo guardado de esta red. Devuelve null o el motivo. */
   async wake(id) {
     const c = this.cfg.data.contacts[id];
