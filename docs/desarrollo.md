@@ -4,26 +4,33 @@
 
 - Windows 10 u 11 de 64 bits
 - Node.js reciente (probado con la versión 24)
+- .NET Framework 4.8 (viene con Windows): su `csc.exe` compila el servicio y el agente
 - `gh` (GitHub CLI) con sesión iniciada, solo para publicar versiones
 
 ```powershell
 npm install
 ```
+
 ```powershell
 npm start
 ```
+
+`npm start` abre el programa todo junto, como el portable.
 
 ## Pruebas
 
 | Orden | Qué comprueba |
 | --- | --- |
-| `npm test` | Núcleo: canal cifrado, sesiones, internet, actualizaciones, colocación de monitores y regresiones |
-| `npm run e2e` | Dos copias reales en este equipo: vídeo, ratón en cada monitor, teclado, chat, archivos, contraseña y corte. No muevas el ratón mientras dura |
+| `npm test` | Canal cifrado, sesiones, internet, actualizaciones, monitores, canal local, control del equipo, doble factor, lista de autorizados y regresiones |
+| `npm run e2e` | Dos copias en este equipo: vídeo, ratón en cada monitor, teclado, chat, archivos, gestor de archivos, sonido, pizarra, grabación, teclado con traducción, contraseña. No muevas el ratón mientras dura (un par de minutos) |
+| `SPLIT=1 npm run e2e` | Lo mismo con el equipo controlado partido en núcleo e interfaz, como instalado |
+| `npm run reinicio` | Reiniciar desde la sesión y volver a entrar solo con el pase (simulado, sin reiniciar el equipo) |
+| `npm run instalado` | Con la versión instalada en este equipo: Administrador de tareas, aviso de UAC y Ctrl + Alt + Supr. Hay que pulsar Aceptar |
 | `npm run por-id` | Dos copias que no se ven en la red local se conectan solo con el ID, por internet |
-| `npm run internet -- host <sala>` y `npm run internet -- visor <sala>` | Entre dos equipos de redes distintas: un comando en cada uno, con el mismo texto de sala |
-| `npm run resilience` | Caídas y cuelgues de ventanas, configuración dañada, ataques, red lenta, cambios de calidad, salir con sesiones abiertas |
+| `npm run internet -- host <sala>` y `npm run internet -- visor <sala>` | Entre dos equipos de redes distintas |
+| `npm run resilience` | Caídas y cuelgues, configuración dañada, ataques, red lenta, salir con sesiones abiertas |
 
-Las variables `RD_PROFILE`, `RD_PORT` y `RD_UDP` permiten abrir varias copias en el mismo equipo, pero solo sin empaquetar. `RD_UPDATE_BASE` apunta el actualizador a otro servidor, para probar actualizaciones; lo que llegue de ahí tiene que venir firmado igualmente.
+Variables, solo sin empaquetar: `RD_PROFILE`, `RD_PORT` y `RD_UDP` (varias copias en un equipo), `RD_RPC_FILE` (interfaz conectada a un núcleo aparte), `RD_TEST_SERVICE` y `RD_FAKE_POWER` (núcleo que se comporta como el del servicio, con órdenes simuladas). `RD_UPDATE_BASE` apunta el actualizador a otro servidor, pero lo descargado tiene que venir firmado igualmente. `KEEP=1 npm run e2e` conserva los datos de la prueba.
 
 ## Generar los ejecutables
 
@@ -31,7 +38,7 @@ Las variables `RD_PROFILE`, `RD_PORT` y `RD_UDP` permiten abrir varias copias en
 npm run dist
 ```
 
-Deja en `dist/` el instalador (`Instalador-Escritorio Remoto ID-<versión>.exe`) y el portable (`Escritorio Remoto ID portable.exe`). El portable es un lanzador NSIS propio (`scripts/portable.nsi`) que descomprime el programa una vez por versión.
+Compila el servicio y el agente (`scripts/build-service.js`), y deja en `dist/` el instalador para todo el equipo (`Instalador-Escritorio Remoto ID-<versión>.exe`) y el portable (`Escritorio Remoto ID portable.exe`).
 
 ## Publicar una versión
 
@@ -39,21 +46,17 @@ Deja en `dist/` el instalador (`Instalador-Escritorio Remoto ID-<versión>.exe`)
 2. `npm run dist`
 3. `npm run release -- publicar`
 
-El paso 3 copia los ejecutables a `dist/release` con nombres sin espacios, escribe `latest.json` con sus huellas, lo firma con la clave privada y crea la versión `v<versión>` en GitHub. Sin `publicar`, solo prepara `dist/release`. Los equipos la instalan solos en las horas siguientes.
+Firma `latest.json` con la clave privada y crea la versión en GitHub. Los equipos instalados (`machine`) y los portables (`portable`) se actualizan solos.
 
-La clave privada se crea una sola vez con `npm run release -- clave`, que escribe la pública en `branding/branding.json`. Si ya existe, no se sobrescribe.
+Las 0.4.x se instalaban por usuario y no se pasan solas a la instalación para todo el equipo, porque eso pide administrador: hay que instalar a mano la versión nueva una vez. El instalador quita la antigua.
 
 ## Marca
 
-Todo está en `branding/`:
-
-- `branding.json`: `appName`, `company` (autor), `appId`, colores claro y oscuro, puertos, y `updateRepo` y `updateKey` para las actualizaciones.
-- `icon.png`: icono de 512 x 512.
-
-No cambies `appId` una vez repartido: de él salen la clave de red, la carpeta del portable y la identidad del programa en Windows, así que equivaldría a otro programa incompatible con el anterior. Cambiar `appName` cambia también las carpetas de instalación y de datos.
+Todo está en `branding/`: `branding.json` (`appName`, `company`, `appId`, colores, puertos, `updateRepo`, `updateKey`) e `icon.png`. No cambies `appId` una vez repartido: de él salen la clave de red y la identidad del programa en Windows. El nombre del servicio (`EscritorioRemotoID`) y sus carpetas en ProgramData están en `src/main.js`, `service/*.cs` y `scripts/installer.nsh`.
 
 ## Convenciones
 
-- Interfaz y textos en español; mensajes de error para personas, no códigos.
-- Sin dependencias nuevas salvo que no haya otra opción: el programa solo usa `hyperdht` (internet) y `koffi` (llamadas a Windows).
-- Lo que no depende de Electron va en `src/` y lleva pruebas en `test/*.test.js`.
+- Interfaz y textos en español; mensajes de error para personas.
+- Sin dependencias nuevas salvo que no haya otra opción: `hyperdht` (internet) y `koffi` (llamadas a Windows). Lo nativo que no se puede hacer con koffi va en C# con el `csc` de Windows.
+- Lo que no depende de Electron va en `src/` con pruebas en `test/*.test.js`.
+- Lo que hace el núcleo como SYSTEM con archivos va siempre por `asUser`.

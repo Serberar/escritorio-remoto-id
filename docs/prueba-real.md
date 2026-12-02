@@ -54,6 +54,18 @@ Apunta el resultado de cada punto. Si algo falla, en B ve a **Registro > Abrir c
 - [ ] Menú Equipo > Reiniciar: A avisa de que B se reinicia y **vuelve a entrar solo** cuando B arranca, sin que nadie acepte. Tiempo: ______ s.
 - [ ] Wake-on-LAN: con B apagado (y el encendido por red activado en su BIOS), Encender desde un equipo de la misma red.
 
+## 5c. Sesión y seguridad
+
+- [ ] Archivos: navegar por las carpetas de B, descargar una carpeta entera y subir otra a una carpeta elegida.
+- [ ] Sonido: con un vídeo o música sonando en B, se oye en A. El botón Sonido lo quita y lo pone.
+- [ ] Pizarra: lo que se dibuja en A se ve en la pantalla de B y se borra solo.
+- [ ] Grabar: el vídeo queda en Descargas\Escritorio Remoto ID\Grabaciones de A, y B ve que se le está grabando.
+- [ ] Traducir teclado (si A y B tienen distribuciones distintas): las letras salen bien.
+- [ ] Doble factor en B: con la contraseña sola no se entra; con el código de la app, sí.
+- [ ] Lista de equipos autorizados en B: un equipo que no está no puede ni pedir acceso.
+- [ ] En B, con un usuario que no es administrador: los ajustes de seguridad se ven pero no se pueden cambiar.
+- [ ] Registro > Exportar CSV se abre bien en Excel.
+
 ## 6. Actualización
 
 Solo si se publica una versión nueva durante la prueba.

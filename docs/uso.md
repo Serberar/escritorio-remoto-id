@@ -6,100 +6,95 @@ Para quien va a usar el programa: conectarse a otro equipo o dejar que se conect
 
 Descarga la última versión de la [página de versiones](https://github.com/Serberar/escritorio-remoto-id/releases/latest). Hay dos archivos:
 
-| | Portable | Instalador |
+| | Instalador | Portable |
 | --- | --- | --- |
-| Para qué | Probar o usarlo de vez en cuando | Equipos que se van a controlar a menudo |
-| Cómo | Doble clic y listo | Doble clic; queda en el menú Inicio |
-| Administrador | No | No |
+| Para qué | Equipos a los que se da soporte | Soporte puntual, o para el equipo desde el que se da soporte |
+| Cómo | Doble clic; pide permiso de administrador una vez | Doble clic y listo |
+| Avisos de UAC, Administrador de tareas, pantalla de bloqueo, Ctrl + Alt + Supr | Sí | No |
+| Entrar sin que haya nadie, también antes de iniciar sesión | Sí | Solo con la sesión iniciada y el programa abierto |
+| Reiniciar y volver a entrar solo | Sí | No |
 | Actualización | Automática | Automática |
 
 Windows avisará la primera vez ("Windows protegió su PC"), porque el programa no lleva certificado de firma. Pulsa **Más información** y luego **Ejecutar de todas formas**.
 
-La primera vez que otro equipo de tu misma red se conecte, Windows puede preguntar por el firewall. Acepta para que funcione en la red local. Por internet no hace falta.
+**Instalación en muchos equipos:** `Instalador-Escritorio Remoto ID-<versión>.exe /S /PASSWORD=ClaveSegura123` instala sin preguntar y deja puesta la contraseña de acceso sin supervisión.
 
 ## La ventana principal
 
 - **Tu ID**: nueve cifras que identifican este equipo. Es lo que tienes que dar a quien te vaya a ayudar.
 - **Nombre**: cómo te ven los demás. Por defecto es tu usuario de Windows; se cambia con **Cambiar** o en Ajustes.
 - **IP local**: la dirección del equipo en tu red, por si alguien quiere entrar por IP.
-- **Estado**: punto verde si todo va bien. "Listo para recibir conexiones" y "Accesible por internet" son lo normal.
-- **Equipos**: los de tu misma red aparecen solos; los demás se guardan después de la primera conexión.
-- Al cerrar la ventana el programa sigue en la bandeja del sistema (junto al reloj). Para salir del todo: clic derecho en el icono > Salir.
+- **Estado**: punto verde si todo va bien.
+- **Equipos**: los de tu red aparecen solos; los demás se guardan tras la primera conexión. Si un equipo guardado de tu red está apagado, **Encender** intenta despertarlo (Wake-on-LAN, si su placa lo permite).
+- Al cerrar la ventana, el programa sigue en la bandeja del sistema, junto al reloj.
 
 ## Conectarte a otro equipo
 
 1. Pide a la otra persona su ID.
-2. Escríbelo arriba y pulsa **Conectar**. Da igual que esté en tu oficina, en otra o en su casa.
-3. La otra persona tiene que aceptar en su pantalla, o tú escribir la contraseña de ese equipo si la tiene puesta.
-
-También puedes pulsar **Conectar** en un equipo de la lista o escribir una dirección IP.
+2. Escríbelo arriba y pulsa **Conectar**.
+3. La otra persona acepta en su pantalla, o tú escribes la contraseña de ese equipo. Si tiene el doble factor activado, después te pedirá el código de 6 cifras de la app de autenticación.
 
 ## Durante la sesión (ventana del visor)
 
 | Control | Para qué |
 | --- | --- |
-| Pantallas | Con varios monitores, "Todas las pantallas" las muestra juntas y del mismo tamaño; también puedes elegir una sola |
-| Zoom | Ajustar a la ventana, 100 %, 150 % o 200 %. También con **Ctrl + rueda del ratón**, que amplía donde apuntas |
-| Moverse con zoom | Arrastra con la rueda pulsada (botón central) o con **Ctrl + clic**. Con "Solo ver", basta arrastrar |
-| Atajos | Envía combinaciones que tu propio Windows se quedaría: Windows, Alt + Tab, Alt + F4, Ctrl + Mayús + Esc... |
-| Enviar archivo | Elige archivos para mandar. También puedes arrastrarlos encima de la imagen |
-| Recibidos | Abre la carpeta donde se guardan los archivos que te mandan |
+| Pantallas | Con varios monitores, "Todas las pantallas" los muestra juntos y del mismo tamaño; también puedes elegir uno |
+| Zoom | Ajustar, 100 %, 150 %, 200 %, o **Ctrl + rueda** para ampliar donde apuntas. Para moverte con zoom: arrastra con la rueda pulsada o con **Ctrl + clic** |
+| Atajos | Combinaciones que tu Windows se quedaría: Windows, Alt + Tab, Ctrl + Mayús + Esc, **Ctrl + Alt + Supr**... |
+| Equipo | Bloquear, cerrar sesión, reiniciar, reiniciar en modo seguro con red, apagar. Al reiniciar desde aquí, la sesión vuelve sola cuando el equipo arranca |
+| Pantalla negra | Quien está delante ve su pantalla en negro y no puede usar su ratón ni teclado; tú sigues viendo y trabajando |
+| Archivos | Gestor de archivos: navega por el otro equipo, descarga archivos o carpetas enteras y sube los tuyos a la carpeta que elijas |
+| Enviar archivo | Manda archivos sueltos a las Descargas del otro equipo. También arrastrándolos encima de la imagen |
+| Recibidos | Abre tu carpeta de archivos recibidos |
 | Chat | Mensajes con la persona del otro equipo |
-| Solo ver | Mirar sin controlar: no se envían ni el ratón ni el teclado |
-| Pantalla completa | Ocupa toda la pantalla. En este modo, Alt + Tab y la tecla Windows van al otro equipo. Mantén pulsada **Esc** para salir |
-| Desconectar | Termina la sesión |
+| Solo ver | Mirar sin controlar |
+| Traducir teclado | Para equipos con distinta distribución de teclado: se envía la letra que escribes, no la tecla |
+| Sonido | Oír lo que suena en el otro equipo |
+| Pizarra | Dibujar sobre su pantalla para señalar algo. Los trazos se borran solos |
+| Grabar | Guarda la sesión en vídeo en tus Descargas. El otro equipo ve que se está grabando |
+| Pantalla completa | En este modo, Alt + Tab y la tecla Windows van al otro equipo. Mantén **Esc** para salir |
 
-El portapapeles de texto se comparte en los dos sentidos: lo que copias en un equipo se puede pegar en el otro.
+Si el otro equipo pide permiso de administrador (aviso de UAC), está bloqueado o en la pantalla de inicio de sesión, lo verás y lo podrás usar, si tiene el programa **instalado**.
 
 ## Cuando alguien se conecta a tu equipo
 
 - La ventana principal se abre sola con una tarjeta naranja: quién es, su ID y desde dónde. **Acepta solo si lo esperabas.** El nombre lo elige quien llama; el ID no se puede imitar.
-- Antes de aceptar puedes quitar permisos: ratón y teclado, portapapeles, archivos.
-- Mientras dure la sesión, arriba en la ventana principal ves quién está conectado, puedes cambiar permisos, escribirle, enviarle archivos o pulsar **Desconectar**. El icono de la bandeja también dice quién está conectado.
-- Si cierras la ventana, la sesión sigue; vuelve a abrirla desde la bandeja.
-
-## Archivos
-
-Los archivos que te envían se guardan en `Descargas\Escritorio Remoto ID`. Nunca se sobrescribe nada: si ya existe uno con el mismo nombre, el nuevo se guarda como `nombre (1).ext`.
-
-- En el equipo controlado se guardan solos si la sesión tiene el permiso de archivos.
-- En el equipo que controla, el programa pregunta antes de guardar.
-
-Solo archivos sueltos, no carpetas.
+- Puedes quitar permisos antes de aceptar: ratón y teclado, portapapeles, archivos.
+- Mientras dura la sesión, arriba en la ventana principal ves quién está conectado y puedes cambiar los permisos, escribirle, enviarle archivos o **Desconectar**. Si te está grabando, también lo verás ahí.
 
 ## Entrar sin que haya nadie delante
 
-Para equipos que quieres controlar aunque no haya nadie (un servidor, el PC de la oficina desde casa):
+1. En ese equipo (instalado): **Ajustes > Acceso sin supervisión**, pon una contraseña.
+2. Recomendado: **Activar doble factor**. Añade la clave que aparece en una app de autenticación (Google Authenticator, Microsoft Authenticator...) y escribe el primer código para activarlo. Desde entonces, para entrar con la contraseña hará falta también el código de la app.
+3. Para conectarte: su ID, la contraseña y, si lo tiene activado, el código.
 
-1. En ese equipo: **Ajustes > Acceso sin supervisión**, pon una contraseña y guárdala.
-2. Deja marcado **Iniciar con Windows** (viene marcado por defecto).
-3. Para conectarte, escribe su ID y luego la contraseña.
-
-La contraseña tiene que ser difícil: las fáciles no se admiten. Tras 5 intentos fallidos, ese equipo queda bloqueado 10 minutos.
-
-En **Permisos al entrar con contraseña** eliges qué se puede hacer en esas sesiones.
+En la versión instalada, estos ajustes solo los puede cambiar un administrador de ese equipo.
 
 ## Ajustes
 
-- **Permitir que se conecten a este equipo**: si lo quitas, solo podrás conectarte tú a otros.
-- **Conexión por internet**: si lo quitas, solo funciona dentro de tu red.
-- **Preguntar en pantalla cuando alguien se conecte sin contraseña**: si lo quitas, solo se entra con contraseña.
-- **Iniciar con Windows**: el programa arranca escondido en la bandeja al encender.
+- **Nombre** y **Tema** (según Windows, claro u oscuro).
+- **Permitir que se conecten a este equipo**, **Conexión por internet**, **Preguntar en pantalla** cuando alguien se conecte sin contraseña.
+- **Quién puede conectarse**: una lista de ID. Si la rellenas, solo esos equipos pueden ni siquiera pedir acceso.
+- **Permisos al entrar con contraseña**.
+- **Iniciar con Windows**: solo en el portable. Instalado, el servicio arranca siempre con el equipo.
 
-## Actualizaciones
+## Archivos
 
-Son automáticas. El programa mira si hay versión nueva al arrancar y cada 6 horas, la descarga y se actualiza solo cuando no hay ninguna sesión en marcha. Abajo en la ventana principal pone "se actualizará a la x.y.z" mientras espera.
+Lo que te envían se guarda en `Descargas\Escritorio Remoto ID`, y las grabaciones en su subcarpeta `Grabaciones`. Nunca se sobrescribe nada: si ya existe un archivo con el mismo nombre, el nuevo se guarda como `nombre (1).ext`.
+
+## Registro
+
+En **Registro** ves quién se conectó a tu equipo, cuándo, con qué método, qué archivos se pasaron y qué órdenes se dieron. **Exportar CSV** lo guarda para abrirlo con Excel.
 
 ## Si algo no funciona
 
 | Mensaje | Qué hacer |
 | --- | --- |
 | Ese equipo no está en línea | Comprueba el ID y que el otro tiene el programa abierto |
-| Las dos redes no dejan abrir la conexión directa | Alguna de las dos redes lo impide (pasa en algunas redes móviles y de empresa). Prueba desde otra red o con una VPN |
+| Las dos redes no dejan abrir la conexión directa | Alguna de las dos redes lo impide (algunas redes móviles y de empresa). Prueba desde otra red o con una VPN |
+| Ese equipo solo admite conexiones de equipos autorizados | Tu ID no está en su lista |
+| Código incorrecto | Escribe el código que muestra la app en ese momento; revisa que la hora del móvil sea correcta |
 | Sin conexión por internet | No hay internet o la red bloquea UDP. En la red local sigue funcionando |
 | Tiene mal la fecha u hora | Corrige la hora en ese equipo |
-| El equipo no responde | Comprueba la red y el firewall del otro equipo |
 
-En **Registro** ves quién se conectó a tu equipo y cuándo. **Abrir carpeta de registros** abre también el registro de errores (`app.log`), útil para enviarlo si hay un problema.
-
-Lo que el programa no hace todavía: controlar la pantalla de bloqueo o de inicio de sesión, los avisos de administrador (UAC), Ctrl + Alt + Supr, audio, impresión remota ni grabar la sesión. El teclado se envía por posición de tecla, así que los dos equipos deben usar la misma distribución (español con español).
+Lo que todavía no hace: varias sesiones en pestañas de una misma ventana, copiar y pegar archivos con el portapapeles (usa el gestor de archivos) e impresión remota.
