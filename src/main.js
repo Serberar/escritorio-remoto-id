@@ -1,7 +1,9 @@
 'use strict';
 /**
- * Punto de entrada. Une el núcleo (core.js) y la interfaz (ui.js).
- *  - Sin argumentos: los dos en este proceso, como el usuario (portable, desarrollo).
+ * Punto de entrada. Tres modos:
+ *  - Todo junto: núcleo (core.js) e interfaz (ui.js) en este proceso, como el usuario. Portable y desarrollo.
+ *  - --core: solo el núcleo, sin ventanas visibles. Instalado lo lanza el servicio como SYSTEM.
+ *  - Interfaz conectada: solo la interfaz, hablando con el núcleo por rpc.js (instalado, o RD_RPC_FILE en pruebas).
  */
 const { app, dialog, session, Menu } = require('electron');
 const path = require('node:path');
@@ -9,6 +11,7 @@ const fs = require('node:fs');
 const { RotatingFile } = require('./log');
 const { Core } = require('./core');
 const { UI } = require('./ui');
+const { RpcServer, RpcClient } = require('./rpc');
 
 const ROOT = path.join(__dirname, '..');
 const brand = JSON.parse(fs.readFileSync(path.join(ROOT, 'branding', 'branding.json'), 'utf8'));
@@ -24,7 +27,10 @@ const note = (what, e) => log.append(`${new Date().toISOString()} ${what}: ${e?.
 process.on('unhandledRejection', (e) => note('rechazo sin capturar', e));
 process.on('uncaughtException', (e) => fatal(e));
 const downloadsDir = () => path.join(app.getPath('downloads'), brand.appName.replace(/[<>:"/\\|?*]/g, '_'));
-let core, ui;
+let core, ui, rpc;
+// Dónde deja el núcleo la dirección y la clave del canal local. En pruebas lo da RD_RPC_FILE.
+const rpcFile = process.env.RD_RPC_FILE || null;
+const role = process.argv.includes('--core') ? 'core' : rpcFile ? 'client' : 'alone';
 
 // ---------------------------------------------------------------- actualizaciones
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -71,6 +77,8 @@ function shutdown() {
   quitting = true;
   ui?.shutdown();
   core?.shutdown();
+  rpc?.close?.();
+  rpc?.stop?.();
   setTimeout(() => app.exit(0), 3000);
 }
 
@@ -89,18 +97,45 @@ async function main() {
   app.on('before-quit', shutdown);
   app.on('child-process-gone', (_e, d) => note('proceso auxiliar caido', `${d.type} ${d.reason}`));
 
+  if (role === 'client') return startClient();
   core = new Core({
     brand, note, dev, port: PORT, udp: UDP, downloadsDir,
     ui: { askFile: (vid, f) => ui.askFile(vid, f) },
-    update: updateKind && {
+    update: updateKind && role === 'alone' && {
       kind: updateKind, portableExe,
       beforeApply: () => { if (ui?.isHomeVisible()) fs.writeFileSync(showMark(), ''); else fs.rmSync(showMark(), { force: true }); },
     },
   });
   core.on('quit', () => app.quit());
   if (dev) global.rdCore = core; // pruebas: estado interno
+  if (role === 'core') {
+    rpc = new RpcServer(core, { token: require('node:crypto').randomBytes(32).toString('base64url') });
+    await core.start();
+    const port = await rpc.listen();
+    writeRpcFile({ port, token: rpc.token.toString(), pid: process.pid });
+    return;
+  }
   await core.start();
   ui = new UI({ brand, core, note, downloadsDir, autostart: !dev });
   ui.start(startVisible());
   app.on('second-instance', () => ui.showHome());
+}
+
+/** Interfaz sola: el núcleo está en otro proceso. */
+function startClient() {
+  rpc = new RpcClient({
+    find: () => { try { const j = JSON.parse(fs.readFileSync(rpcFile, 'utf8')); return j.port && j.token ? j : null; } catch { return null; } },
+    ui: { askFile: (vid, f) => ui.askFile(vid, f) },
+  });
+  ui = new UI({ brand, core: rpc, note, downloadsDir, autostart: false });
+  rpc.on('link', () => ui.pushHome());
+  ui.start(startVisible());
+  rpc.start();
+  app.on('second-instance', () => ui.showHome());
+}
+/** El archivo con la clave del canal local, escrito de forma atómica. */
+function writeRpcFile(data) {
+  fs.mkdirSync(path.dirname(rpcFile), { recursive: true });
+  fs.writeFileSync(rpcFile + '.tmp', JSON.stringify(data));
+  fs.renameSync(rpcFile + '.tmp', rpcFile);
 }

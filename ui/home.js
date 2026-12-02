@@ -141,5 +141,7 @@ for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
   for (const x of document.querySelectorAll('nav button')) x.setAttribute('aria-current', x === b);
   for (const p of document.querySelectorAll('.tab')) p.hidden = p.id !== b.dataset.tab;
 };
+// La interfaz no llega al servicio (arrancando, o se está actualizando): se dice y se reintenta solo.
+api.on('home:offline', () => { $('problem').hidden = false; $('problem').textContent = 'Conectando con el servicio del programa...'; });
 api.on('home:state', render);
 api.invoke('home:state').then(render);

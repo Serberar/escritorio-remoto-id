@@ -15,9 +15,15 @@ async function until(fn, what, ms = 15000) {
 }
 // EXE=ruta prueba el programa empaquetado como equipo controlado (usa sus puertos reales).
 const EXE = process.env.EXE, HPORT = EXE ? 47600 : 47690, UDP = EXE ? '47601' : '47691';
+// SPLIT=1: el equipo controlado con el núcleo y la interfaz en procesos separados, como instalado.
+const SPLIT = !!process.env.SPLIT;
 async function launch(name, port) {
   const exe = name === 'host' && EXE;
-  const a = await _electron.launch({ executablePath: exe || require('electron'), args: exe ? ['--user-data-dir=' + path.join(tmp, name)] : [root], cwd: root, env: { ...process.env, RD_PROFILE: path.join(tmp, name), RD_PORT: String(port), RD_UDP: UDP } });
+  const split = name === 'host' && SPLIT, rpcFile = path.join(tmp, name + '-rpc.json');
+  const env = { ...process.env, RD_PROFILE: path.join(tmp, name), RD_PORT: String(port), RD_UDP: UDP, ...(split && { RD_RPC_FILE: rpcFile }) };
+  const core = split ? await _electron.launch({ executablePath: require('electron'), args: [root, '--core'], cwd: root, env: { ...env, RD_PROFILE: path.join(tmp, name + '-core') } }) : null;
+  const a = await _electron.launch({ executablePath: exe || require('electron'), args: exe ? ['--user-data-dir=' + path.join(tmp, name)] : [root], cwd: root, env });
+  if (core) a.coreApp = core;
   a.process().stderr.on('data', (d) => process.env.DBG && console.log(name + ' ERR', String(d).slice(0, 600)));
   a.process().on('exit', (c, sg) => process.env.DBG && console.log(name, 'EXIT', c, sg));
   a.on('window', (w) => { w.on('crash', () => console.log(name, 'CRASH', w.url())); w.on('pageerror', (e) => console.log(name, 'PAGEERR', e.message)); w.on('console', (m) => process.env.DBG && console.log(name, m.type(), m.text())); });
@@ -103,7 +109,7 @@ async function launch(name, port) {
 
     const f = path.join(tmp, 'informe.bin'), data = require('node:crypto').randomBytes(3e6);
     fs.writeFileSync(f, data);
-    await H.a.evaluate(({ app }, d) => app.setPath('downloads', d), path.join(tmp, 'dl'));
+    for (const x of [H.a, H.a.coreApp]) await x?.evaluate(({ app }, d) => app.setPath('downloads', d), path.join(tmp, 'dl')); // separado, guarda el núcleo
     await viewer.evaluate((p) => api.send('viewer:files', [p]), f);
     const got = await until(() => { const d = path.join(tmp, 'dl', require('../branding/branding.json').appName, 'informe.bin'); return fs.existsSync(d) && d; }, 'archivo');
     if (!fs.readFileSync(got).equals(data)) throw new Error('archivo distinto');
@@ -140,6 +146,7 @@ async function launch(name, port) {
   } finally {
     await V.a.evaluate(({ app }) => app.exit(0)).catch(() => {});
     await H.a.evaluate(({ app }) => app.exit(0)).catch(() => {});
+    await H.a.coreApp?.evaluate(({ app }) => app.exit(0)).catch(() => {});
     await new Promise((r) => setTimeout(r, 800));
     try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); } catch { /* que no tape el fallo real */ }
   }

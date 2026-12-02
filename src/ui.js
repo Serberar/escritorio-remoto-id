@@ -116,7 +116,7 @@ class UI {
       }
       if (this.autostart && !this.autostartSet) { this.autostartSet = true; this.applyAutostart(s.settings.autostart); }
       if (!this.quitting) this.toHome('home:state', s);
-    }).catch((e) => this.note('estado', e)).finally(() => {
+    }).catch((e) => { if (e.message === 'core_lost') this.toHome('home:offline'); else this.note('estado', e); }).finally(() => {
       this.pushing = false;
       if (this.pushAgain) { this.pushAgain = false; this.pushHome(); }
     });

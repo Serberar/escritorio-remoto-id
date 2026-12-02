@@ -6,7 +6,7 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/core.test.js test/regression.test.js test/wan.test.js test/updater.test.js test/layout.test.js",
+    "test": "node --test test/core.test.js test/regression.test.js test/wan.test.js test/updater.test.js test/layout.test.js test/rpc.test.js",
     "e2e": "node test/e2e.js",
     "dist": "electron-builder --win nsis --config electron-builder.config.js && node scripts/build-portable.js",
     "resilience": "node test/resilience.js",
