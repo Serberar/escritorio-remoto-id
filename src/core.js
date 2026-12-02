@@ -405,6 +405,8 @@ class Core extends EventEmitter {
     if (a === 'lock') return p.lock();
     if (a === 'logoff') return p.logoff(require('./winuser').sessionId());
     s.end(a === 'shutdown' ? 'shutting_down' : 'restarting');
+    // Pruebas (sin empaquetar): el "reinicio" es cerrar el núcleo; la prueba lo vuelve a lanzar.
+    if (this.dev && process.env.RD_FAKE_POWER) { setTimeout(() => app.exit(0), 500); return; }
     if (a === 'restart') return p.restart();
     if (a === 'safemode') return p.safeMode();
     if (a === 'shutdown') return p.shutdown();

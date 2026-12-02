@@ -44,6 +44,16 @@ Apunta el resultado de cada punto. Si algo falla, en B ve a **Registro > Abrir c
 - [ ] Reiniciar B y no iniciar sesión en el programa: arranca solo en la bandeja.
 - [ ] Desde A, entrar con la contraseña. Con una contraseña incorrecta, se rechaza.
 
+## 5b. Control del equipo (instalado en B)
+
+- [ ] Menú Equipo > Bloquear: A ve la pantalla de bloqueo de B y puede escribir la contraseña desde la sesión.
+- [ ] Atajos > Ctrl + Alt + Supr: A ve la pantalla de seguridad de B.
+- [ ] Un aviso de UAC en B (por ejemplo, abrir algo como administrador): A lo ve y puede pulsar Sí o No.
+- [ ] El Administrador de tareas de B se puede usar desde A.
+- [ ] Pantalla negra: B se ve en negro y su ratón y teclado no responden; A sigue viendo y controlando.
+- [ ] Menú Equipo > Reiniciar: A avisa de que B se reinicia y **vuelve a entrar solo** cuando B arranca, sin que nadie acepte. Tiempo: ______ s.
+- [ ] Wake-on-LAN: con B apagado (y el encendido por red activado en su BIOS), Encender desde un equipo de la misma red.
+
 ## 6. Actualización
 
 Solo si se publica una versión nueva durante la prueba.

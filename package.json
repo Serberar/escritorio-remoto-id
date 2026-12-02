@@ -13,7 +13,8 @@
     "internet": "node test/internet.js",
     "por-id": "node test/por-id.js",
     "release": "node scripts/release.js",
-    "instalado": "node test/instalado.js"
+    "instalado": "node test/instalado.js",
+    "reinicio": "node test/reinicio.js"
   },
   "dependencies": {
     "hyperdht": "^6.37.0",
