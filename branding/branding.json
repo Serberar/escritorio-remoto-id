@@ -1,0 +1,13 @@
+{
+  "appName": "Escritorio Remoto ID",
+  "company": "Sergio Bernabé",
+  "appId": "com.escritorioremotoid.app",
+  "color": "#0f766e",
+  "onColor": "#ffffff",
+  "colorDark": "#2dd4bf",
+  "onColorDark": "#042f2e",
+  "port": 47600,
+  "discoveryPort": 47601,
+  "updateRepo": "Serberar/escritorio-remoto-id",
+  "updateKey": "MCowBQYDK2VwAyEAfKivrYdu9Q/rWg13Z3zsVLAcwYS8DnwSrdcca1Nh6qU="
+}
