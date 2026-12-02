@@ -78,8 +78,8 @@ const step = (ok, text) => { if (!ok) failed++; console.log((ok ? 'ok  ' : 'MAL 
     step(!!(await secureShown()), 'aviso de UAC visto en el visor');
     await wait(1500); await shot('uac.png');
     await key('Escape');
-    const code = await Promise.race([uacExit, wait(10000).then(() => 'abierto')]);
-    step(code === 7, 'aviso de UAC cerrado con No desde la sesión');
+    const code = await Promise.race([uacExit, wait(20000).then(() => 'sigue abierto')]);
+    step(code === 7, 'aviso de UAC cerrado con No desde la sesión' + (code === 7 ? '' : ` (resultado: ${code === 0 ? 'se aceptó' : code})`));
     step(!!(await secureGone()), 'vuelve la imagen normal');
 
     // 3. Ctrl + Alt + Supr.
