@@ -37,7 +37,9 @@ function prepare() {
   // GitHub cambia los espacios de los nombres por puntos: se publican con nombres sin espacios.
   const slug = brand.appName.replace(/[^\w]+/g, '');
   const sources = {
-    installer: [path.join(dist, `Instalador-${brand.appName}-${version}.exe`), `${slug}-Instalador-${version}.exe`],
+    // 'machine': instalador para todo el equipo (servicio). Las 0.4.x instaladas por usuario buscan 'installer' y no lo
+    // encuentran: se reinstalan a mano una vez, porque pasar a todo el equipo pide administrador.
+    machine: [path.join(dist, `Instalador-${brand.appName}-${version}.exe`), `${slug}-Instalador-${version}.exe`],
     portable: [path.join(dist, `${brand.appName} portable.exe`), `${slug}-Portable.exe`],
   };
   fs.rmSync(out, { recursive: true, force: true });

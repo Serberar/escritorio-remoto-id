@@ -189,7 +189,7 @@ class UI {
     ipcMain.handle('home:alias', fromHome((id, alias) => core.setAlias(id, alias)));
     ipcMain.handle('home:forget', fromHome((id) => core.forget(id)));
     ipcMain.handle('home:folder', fromHome(() => this.openDownloads()));
-    ipcMain.handle('home:log', fromHome(async () => shell.openPath((this.last || (await core.state())).dataDir)));
+    ipcMain.handle('home:log', fromHome(async () => shell.openPath(this.logDir || (this.last || (await core.state())).dataDir)));
     ipcMain.on('home:decide', onHome((sid, perms) => quiet(core.hostDecide(sid, perms))));
     ipcMain.on('home:end', onHome((sid) => quiet(core.hostEnd(sid))));
     ipcMain.on('home:perm', onHome((sid, k, v) => quiet(core.hostPerm(sid, k, v))));

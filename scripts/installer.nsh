@@ -1,15 +1,78 @@
-; Se instala por usuario, sin administrador. Todo programa externo se llama con ruta completa: sin ella,
-; Windows ejecutaria antes un archivo con ese nombre colocado junto al instalador.
+; Instalador para todo el equipo: pide administrador una vez, instala en Program Files y registra el servicio
+; "EscritorioRemotoID" (SYSTEM), que lanza el núcleo y la interfaz de cada usuario.
+; Todo programa externo se llama con ruta completa: el instalador corre como administrador y, sin ella, Windows
+; ejecutaria antes un archivo con ese nombre colocado junto al instalador.
 !include "nsProcess.nsh"
+
+!define SERVICE "EscritorioRemotoID"
+!define SERVICE_EXE "$INSTDIR\resources\servicio\EscritorioRemotoIDServicio.exe"
+
+!macro stopService
+  nsExec::Exec '"$SYSDIR\sc.exe" stop ${SERVICE}'
+  Pop $R0
+  ${if} $R0 == 0
+    Sleep 4000 ; el servicio cierra el núcleo y la interfaz
+  ${endIf}
+!macroend
 
 ; Sustituye la comprobacion de electron-builder, que llama a taskkill y tasklist sin ruta.
 !macro customCheckAppRunning
+  !insertmacro stopService
   ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $R0
   ${if} $R0 == 0
+    ; En silencio (actualización) se cierra sin preguntar; también las interfaces de otros usuarios.
     MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "$(appRunning)" /SD IDOK IDOK +2
     Quit
     nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${APP_EXECUTABLE_FILENAME}"'
     Pop $R0
     Sleep 1500
+  ${endIf}
+!macroend
+
+!macro customInstall
+  ; Instalaciones antiguas por usuario (0.4.x) de quien instala: fuera, para no tener dos programas.
+  ReadEnvStr $R1 LOCALAPPDATA
+  IfFileExists "$R1\Programs\escritorio-remoto-id\Uninstall ${PRODUCT_NAME}.exe" 0 +3
+    ExecWait '"$R1\Programs\escritorio-remoto-id\Uninstall ${PRODUCT_NAME}.exe" /S --updated'
+    Sleep 1000
+
+  ; Datos compartidos en ProgramData: solo SYSTEM y administradores escriben; los usuarios solo ven la carpeta.
+  ReadEnvStr $R2 ProgramData
+  CreateDirectory "$R2\${SERVICE}"
+  nsExec::Exec '"$SYSDIR\icacls.exe" "$R2\${SERVICE}" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(RX)'
+  Pop $R0
+
+  ; Servicio: arranque automático, se reinicia solo si falla.
+  nsExec::Exec '"$SYSDIR\sc.exe" delete ${SERVICE}'
+  Pop $R0
+  nsExec::Exec '"$SYSDIR\sc.exe" create ${SERVICE} binPath= "\"${SERVICE_EXE}\" \"$INSTDIR\${APP_EXECUTABLE_FILENAME}\"" start= auto DisplayName= "${PRODUCT_NAME}"'
+  Pop $R0
+  nsExec::Exec '"$SYSDIR\sc.exe" description ${SERVICE} "Acceso remoto de ${PRODUCT_NAME}: mantiene el programa en marcha para recibir conexiones."'
+  Pop $R0
+  nsExec::Exec '"$SYSDIR\sc.exe" failure ${SERVICE} reset= 86400 actions= restart/5000/restart/10000/restart/30000'
+  Pop $R0
+
+  ; Firewall: solo este programa, sus dos puertos y redes privadas o de dominio.
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${PRODUCT_NAME}"'
+  Pop $R0
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${PRODUCT_NAME}" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=TCP localport=47600 profile=private,domain'
+  Pop $R0
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${PRODUCT_NAME}" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=UDP localport=47601 profile=private,domain'
+  Pop $R0
+
+  nsExec::Exec '"$SYSDIR\sc.exe" start ${SERVICE}'
+  Pop $R0
+!macroend
+
+!macro customUnInstall
+  !insertmacro stopService
+  nsExec::Exec '"$SYSDIR\sc.exe" delete ${SERVICE}'
+  Pop $R0
+  ${ifNot} ${isUpdated}
+    nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${PRODUCT_NAME}"'
+    Pop $R0
+    ; La configuración del núcleo (ID del equipo, contraseña) se conserva por si se vuelve a instalar.
+    ReadEnvStr $R2 ProgramData
+    RMDir /r "$R2\${SERVICE}\sesiones"
   ${endIf}
 !macroend

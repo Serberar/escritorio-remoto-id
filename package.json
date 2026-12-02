@@ -1,6 +1,6 @@
 {
   "name": "escritorio-remoto-id",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Escritorio remoto por ID, directo y sin servidor",
   "private": true,
   "main": "src/main.js",
@@ -8,7 +8,7 @@
     "start": "electron .",
     "test": "node --test test/core.test.js test/regression.test.js test/wan.test.js test/updater.test.js test/layout.test.js test/rpc.test.js",
     "e2e": "node test/e2e.js",
-    "dist": "electron-builder --win nsis --config electron-builder.config.js && node scripts/build-portable.js",
+    "dist": "node scripts/build-service.js && electron-builder --win nsis --config electron-builder.config.js && node scripts/build-portable.js",
     "resilience": "node test/resilience.js",
     "internet": "node test/internet.js",
     "por-id": "node test/por-id.js",

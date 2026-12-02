@@ -18,10 +18,19 @@ const brand = JSON.parse(fs.readFileSync(path.join(ROOT, 'branding', 'branding.j
 const dev = !app.isPackaged;
 const winuser = require('./winuser');
 const asCore = process.argv.includes('--core');
-// Instalado para todo el equipo: hay servicio, y el núcleo corre aparte como SYSTEM.
+const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+// El lanzador portable pasa su propia ruta; es el archivo que se sustituye al actualizar.
+const portableExe = (() => {
+  const p = arg('portable');
+  return p && path.isAbsolute(p) && /\.exe$/i.test(p) && fs.existsSync(p) ? p : null;
+})();
+// Instalado para todo el equipo: hay servicio, y el núcleo corre aparte como SYSTEM. El portable lleva el mismo
+// archivo del servicio dentro, pero no lo usa.
 const SERVICE_EXE = path.join(path.dirname(process.execPath), 'resources', 'servicio', 'EscritorioRemotoIDServicio.exe');
-const installed = !dev && fs.existsSync(SERVICE_EXE);
+const installed = !dev && !portableExe && fs.existsSync(SERVICE_EXE);
 const system = asCore && winuser.isSystem();
+// Quién actualiza: el portable a sí mismo; instalado, el núcleo como SYSTEM con el instalador.
+const updateKind = dev ? null : portableExe ? 'portable' : system ? 'machine' : null;
 const SHARED = path.join(process.env.ProgramData || 'C:\\ProgramData', 'EscritorioRemotoID');
 // Solo en desarrollo: permite abrir dos copias en el mismo equipo para probar.
 if (dev && process.env.RD_PROFILE) app.setPath('userData', path.resolve(process.env.RD_PROFILE));
@@ -51,20 +60,12 @@ const rpcFile = process.env.RD_RPC_FILE || (installed || system ? path.join(SHAR
 const role = asCore ? 'core' : rpcFile ? 'client' : 'alone';
 
 // ---------------------------------------------------------------- actualizaciones
-const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 // Tras actualizar el portable, la copia nueva espera a que la vieja suelte el bloqueo de instancia única.
 const waitPid = Number(arg('wait-pid'));
 if (waitPid > 0 && waitPid !== process.pid) {
   const end = Date.now() + 20_000, nap = new Int32Array(new SharedArrayBuffer(4));
   while (Date.now() < end) { try { process.kill(waitPid, 0); } catch { break; } Atomics.wait(nap, 0, 0, 200); }
 }
-// El lanzador portable pasa su propia ruta; es el archivo que se sustituye al actualizar.
-const portableExe = (() => {
-  const p = arg('portable');
-  return p && path.isAbsolute(p) && /\.exe$/i.test(p) && fs.existsSync(p) ? p : null;
-})();
-const updateKind = dev ? null : portableExe ? 'portable'
-  : fs.existsSync(path.join(path.dirname(process.execPath), `Uninstall ${brand.appName}.exe`)) ? 'installer' : null;
 const showMark = () => path.join(app.getPath('userData'), 'actualizado-con-ventana');
 /** Tras una actualización la ventana vuelve como estaba. */
 function startVisible() {
@@ -117,9 +118,9 @@ async function main() {
 
   if (role === 'client') return startClient();
   core = new Core({
-    brand, note, dev, port: PORT, udp: UDP, downloadsDir, asUser: system ? winuser.asUser : undefined,
+    brand, note, dev, port: PORT, udp: UDP, downloadsDir, asUser: system ? winuser.asUser : undefined, mode: system ? 'service' : role,
     ui: { askFile: (vid, f) => ui.askFile(vid, f) },
-    update: updateKind && role === 'alone' && {
+    update: updateKind && {
       kind: updateKind, portableExe,
       beforeApply: () => { if (ui?.isHomeVisible()) fs.writeFileSync(showMark(), ''); else fs.rmSync(showMark(), { force: true }); },
     },
@@ -147,7 +148,8 @@ function startClient() {
     find: () => { try { const j = JSON.parse(fs.readFileSync(rpcFile, 'utf8')); return j.port && j.token ? j : null; } catch { return null; } },
     ui: { askFile: (vid, f) => ui.askFile(vid, f) },
   });
-  ui = new UI({ brand, core: rpc, note, downloadsDir, autostart: false });
+  // Los registros que puede abrir el usuario son los de su interfaz: los del núcleo están cerrados a los usuarios.
+  ui = new UI({ brand, core: rpc, note, downloadsDir, autostart: false, logDir: app.getPath('userData') });
   rpc.on('link', () => ui.pushHome());
   ui.start(startVisible());
   rpc.start();

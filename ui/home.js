@@ -109,6 +109,8 @@ function render(s) {
     $('s-name').value = s.settings.name;
     $('s-theme').value = s.settings.theme || 'system';
     for (const k of ['allowIncoming', 'internet', 'allowApproval', 'autostart']) $('s-' + k).checked = s.settings[k];
+    // Instalado, el servicio arranca con Windows siempre: la casilla no aplica.
+    $('s-autostart').closest('label').hidden = s.mode === 'service';
     for (const k of ['control', 'clipboard', 'files']) $('u-' + k).checked = s.settings.unattended[k];
   }
 }

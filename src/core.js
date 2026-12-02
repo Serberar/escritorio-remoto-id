@@ -437,7 +437,7 @@ class Core extends EventEmitter {
       sessions: this.sessionList(), brand: this.brand, version: app.getVersion(), update: u && { state: u.state, version: u.version }, id: this.identity.id, ips, port: this.livePort,
       problem: [...this.problems.values()].join(' ') || null, settings: cfg.data.settings, hasPassword: !!cfg.getSecret('password'), listening: !!this.server,
       internet: this.wan ? this.wan.state : 'off', peers: [...peers.values()].sort((a, b) => b.online - a.online || a.name.localeCompare(b.name)), audit: cfg.readAudit(60),
-      dataDir: app.getPath('userData'),
+      dataDir: app.getPath('userData'), mode: this.mode || 'alone',
     };
   }
   async setPassword(pw) {
@@ -499,8 +499,11 @@ class Core extends EventEmitter {
     const { file, version } = u.ready;
     this.note('actualizacion', `${app.getVersion()} -> ${version}`);
     up.beforeApply?.();
-    if (up.kind === 'installer') {
-      await launch(file, ['/S', '--updated', '--force-run']);
+    if (up.kind === 'machine') {
+      // Instalado: el instalador, como SYSTEM y en silencio, para el servicio (y con él este núcleo), sustituye los
+      // archivos y vuelve a arrancar el servicio, que abre la interfaz a quien tenga la sesión iniciada.
+      await launch(file, ['/S', '--updated']);
+      return;
     } else {
       const exe = up.portableExe, next = exe + '.new', old = exe + '.old';
       fs.copyFileSync(file, next);
