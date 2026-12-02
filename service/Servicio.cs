@@ -6,11 +6,16 @@
 //    cambia la sesión (inicio de sesión, cambio de usuario), lo vuelve a lanzar.
 //  - Abrir la interfaz ("<programa>.exe --hidden") como el usuario cuando hay alguien con la sesión iniciada. Si el
 //    usuario la cierra con Salir, se respeta hasta su próximo inicio de sesión.
+//  - Ctrl + Alt + Supr: Windows solo deja generarlo a un servicio (SendSAS). El núcleo lo pide por la tubería
+//    \\.\pipe\EscritorioRemotoID-sas, que solo puede abrir SYSTEM.
 //
 // Uso: EscritorioRemotoIDServicio.exe "<ruta del programa>.exe"   (así lo registra el instalador)
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using System.Threading;
@@ -33,6 +38,7 @@ class Servicio : ServiceBase {
     Log("arranca, programa " + app);
     loop = new Thread(Loop) { IsBackground = true, Name = "vigilante" };
     loop.Start();
+    new Thread(SasLoop) { IsBackground = true, Name = "sas" }.Start();
   }
   protected override void OnStop() { Stop(false); }
   protected override void OnShutdown() { Stop(false); }
@@ -98,6 +104,34 @@ class Servicio : ServiceBase {
     if (!WTSQuerySessionInformationW(IntPtr.Zero, sid, 5, out buf, out bytes)) return null;
     try { string u = Marshal.PtrToStringUni(buf); return string.IsNullOrEmpty(u) ? null : u; } finally { WTSFreeMemory(buf); }
   }
+
+  // ---------------------------------------------------------------- Ctrl + Alt + Supr
+  void SasLoop() {
+    AllowServiceSas();
+    while (!stopping) {
+      try {
+        var sec = new PipeSecurity();
+        sec.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
+        using (var pipe = new NamedPipeServerStream(NAME + "-sas", PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.None, 64, 64, sec)) {
+          pipe.WaitForConnection();
+          var b = new byte[3];
+          int n = pipe.Read(b, 0, 3);
+          if (n == 3 && b[0] == 's' && b[1] == 'a' && b[2] == 's') { SendSAS(false); Log("Ctrl+Alt+Supr enviado"); }
+        }
+      } catch (Exception e) { Log("sas: " + e.Message); Thread.Sleep(1000); }
+    }
+  }
+  /** La directiva SoftwareSASGeneration tiene que permitir a los servicios generar Ctrl + Alt + Supr (1 o 3). */
+  static void AllowServiceSas() {
+    try {
+      using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System")) {
+        object v = k.GetValue("SoftwareSASGeneration");
+        int cur = v is int ? (int)v : 0;
+        if ((cur & 1) == 0) { k.SetValue("SoftwareSASGeneration", cur | 1, Microsoft.Win32.RegistryValueKind.DWord); Log("SoftwareSASGeneration " + cur + " -> " + (cur | 1)); }
+      }
+    } catch (Exception e) { Log("SoftwareSASGeneration: " + e.Message); }
+  }
+  [DllImport("sas.dll")] static extern void SendSAS(bool asUser);
 
   static readonly object logLock = new object();
   static void Log(string s) {

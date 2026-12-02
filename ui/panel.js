@@ -29,6 +29,7 @@ class Capture {
     }
   }
   async capture() {
+    if (this.o.external) return new Promise((r) => { this.idleExternal = r; }); // imágenes del escritorio seguro, por fuera
     if (this.o.parts) return this.captureAll();
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
@@ -80,6 +81,11 @@ class Capture {
       await this.offer(new VideoFrame(canvas, { timestamp: Math.round(performance.now() * 1000) }));
     }
     if (failed) throw failed;
+  }
+  /** Imagen del escritorio seguro, que llega del núcleo en BGRA. */
+  external(w, h, buf) {
+    if (!this.o.external || !this.alive) return;
+    this.offer(new VideoFrame(new Uint8Array(buf), { format: 'BGRA', codedWidth: w, codedHeight: h, timestamp: Math.round(performance.now() * 1000) }));
   }
   async offer(frame) {
     this.frames++;
@@ -168,6 +174,7 @@ class Capture {
   }
   stop() {
     this.alive = false;
+    this.idleExternal?.();
     clearInterval(this.tick);
     clearTimeout(this.idle);
     this.stream?.getTracks().forEach((t) => t.stop());
@@ -184,6 +191,7 @@ api.on('panel:start', (o) => {
   if (old) { c.sent = c.acked = old.sent; old.stop(); }
   caps.set(o.sid, c);
 });
+api.on('panel:extframe', ({ sid, w, h, buf }) => caps.get(sid)?.external(w, h, buf));
 api.on('panel:ack', ({ sid, seq }) => caps.get(sid)?.ack(seq));
 api.on('panel:key', ({ sid }) => caps.get(sid)?.key());
 api.on('panel:stop', ({ sid }) => { caps.get(sid)?.stop(); caps.delete(sid); });

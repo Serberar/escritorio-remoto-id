@@ -189,7 +189,12 @@ function combo(codes) {
   for (const c of [...codes].reverse()) msg({ t: 'in', k: 'key', code: c, down: false });
   canvas.focus();
 }
-$('keys').onchange = () => { const v = $('keys').value; $('keys').value = ''; if (v) combo(v.split('+')); };
+$('keys').onchange = () => {
+  const v = $('keys').value;
+  $('keys').value = '';
+  if (v === 'SAS') { if (can()) msg({ t: 'in', k: 'sas' }); canvas.focus(); } // lo genera el servicio del otro equipo
+  else if (v) combo(v.split('+'));
+};
 
 // ---------------------------------------------------------------- barra
 $('screens').onchange = () => { msg({ t: 'v-screen', id: $('screens').value }); canvas.focus(); };

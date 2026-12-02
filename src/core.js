@@ -39,6 +39,7 @@ class Core extends EventEmitter {
    * @param {Function} o.note           registro de errores
    * @param {number} o.port, o.udp      puertos de la red local
    * @param {Function} o.downloadsDir   carpeta de archivos recibidos
+   * @param {string} [o.agentExe]      agente del escritorio seguro (solo como SYSTEM)
    * @param {Function} [o.autoName]     nombre automático (instalado: usuario de la sesión o nombre del PC)
    * @param {Function} [o.asUser]       asUser(fn): fn con los permisos del usuario de la sesión (como SYSTEM)
    * @param {object} o.ui               peticiones a la interfaz: askFile(vid, f) -> Promise<bool>
@@ -105,6 +106,7 @@ class Core extends EventEmitter {
       this.note('control de raton y teclado', e);
       this.problems.set('input', 'No se pudo cargar el control de ratón y teclado: ' + e.message);
     }
+    if (this.agentExe && this.injector.n) this.setupSecure();
     this.setupPanelIpc();
     await this.refreshScreens();
     for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => this.refreshScreens().catch(() => {}));
@@ -117,10 +119,40 @@ class Core extends EventEmitter {
     if (this.autoName) { let last = this.name(); setInterval(() => { const n = this.name(); if (n !== last) { last = n; this.startNetwork(); } }, 10_000); }
     this.startUpdater();
   }
+  /**
+   * Escritorio seguro (UAC, bloqueo, inicio de sesión): con el agente nativo, solo como SYSTEM. Mientras está
+   * activo, el vídeo sale de las imágenes del agente y el ratón y el teclado van por él.
+   */
+  setupSecure() {
+    const { SecureDesktop } = require('./secure');
+    const { Injector } = require('./input-win');
+    const sec = this.secure = new SecureDesktop({ exe: this.agentExe, note: this.note });
+    const real = this.injector;
+    const viaAgent = new Injector({ send: (...l) => sec.input(Buffer.concat(l)), virtual: () => real.n.virtual() });
+    this.injector = {
+      handle: (m, s) => { if (m.k === 'sas') { sec.sas(); return; } (sec.secure ? viaAgent : real).handle(m, s); },
+      release: (s) => { real.release(s); viaAgent.release(s); },
+    };
+    sec.on('desk', ({ name }) => {
+      this.note('escritorio', name);
+      for (const s of this.videoSessions()) this.startCapture(s);
+      this.updateSecureCapture();
+    });
+    sec.on('frame', (w, h, buf) => { for (const s of this.videoSessions()) if (s.external) this.toPanel('panel:extframe', { sid: s.sid, w, h, buf }); });
+    sec.start();
+  }
+  videoSessions() { return [...(this.server?.sessions.values() ?? [])].filter((s) => s.authorized && s.video); }
+  /** El agente solo captura si hay escritorio seguro y alguien mirando. */
+  updateSecureCapture() {
+    if (!this.secure) return;
+    const need = this.secure.secure && this.videoSessions().length > 0;
+    this.secure.capture(need ? { w: 1920, h: 1200, fps: 10 } : null);
+  }
   /** Cierra de verdad: deja de escuchar y corta sesiones. */
   shutdown() {
     if (this.quitting) return;
     this.quitting = true;
+    this.secure?.stop();
     if (this.panel && !this.panel.isDestroyed()) this.panel.setClosable(true); // si no, Windows no deja cerrarla
     this.server?.close();
     for (const v of this.viewers.values()) v.session?.end();
@@ -286,7 +318,7 @@ class Core extends EventEmitter {
       this.emit('host-file', { sid: s.sid, ...u });
       if (u.state === 'done') this.cfg.audit('file_' + u.dir, { peer: s.peer.id, name: u.name, size: u.size });
     });
-    s.on('close', () => this.toPanel('panel:stop', { sid: s.sid }));
+    s.on('close', () => { this.toPanel('panel:stop', { sid: s.sid }); setImmediate(() => this.updateSecureCapture()); });
     s.on('video', (m) => {
       if (m.t === 'v-ack') return Number.isInteger(m.seq) ? this.toPanel('panel:ack', { sid: s.sid, seq: m.seq }) : undefined;
       if (m.t === 'v-key') return this.toPanel('panel:key', { sid: s.sid });
@@ -301,6 +333,15 @@ class Core extends EventEmitter {
     });
   }
   startCapture(s) {
+    // Escritorio seguro: todo el escritorio virtual, con las imágenes del agente.
+    if (this.secure?.secure && this.secure.rect) {
+      s.external = true;
+      s.screenRect = this.secure.rect;
+      s.screenLayout = null;
+      this.toPanel('panel:start', { sid: s.sid, external: true, width: s.screenRect.width, height: s.screenRect.height, quality: s.video.quality, codecs: s.video.codecs });
+      return this.updateSecureCapture();
+    }
+    s.external = false;
     const sc = this.screens.find((x) => x.id === s.video.screen) || this.screens[0];
     if (!sc) return;
     s.video.screen = sc.id;
