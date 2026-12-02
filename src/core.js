@@ -1,0 +1,521 @@
+'use strict';
+/**
+ * Núcleo: todo lo que no es interfaz. Configuración, identidad, red, sesiones entrantes y salientes, captura,
+ * ratón y teclado, portapapeles y actualizaciones.
+ *
+ * Corre dentro del mismo proceso que la interfaz (portable, desarrollo) o aparte como SYSTEM (instalado, lanzado por
+ * el servicio). La interfaz lo usa solo a través de los métodos públicos de Core y sus eventos, para que el canal
+ * entre los dos pueda ser una llamada directa o un socket local (rpc.js).
+ *
+ * Eventos: state(), viewer({ vid, k, ...datos }), frame(vid, buf), host-chat({ sid, text }), host-file({ sid, ...u }),
+ * attention({ ask, live }), quit().
+ * La interfaz, a su vez, responde a peticiones del núcleo con ui.askFile(vid, f) -> bool.
+ */
+const { app, BrowserWindow, ipcMain, safeStorage, screen, desktopCapturer, clipboard, powerMonitor, net } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const { EventEmitter } = require('node:events');
+const { clearCryptoErrors, createIdentity, loadIdentity, deriveNetKey, cleanName } = require('./channel');
+const { HostServer, ViewerSession, PasswordGate, AskGate, makePassword, weakPassword, MAX_TEXT } = require('./sessions');
+const { Discovery } = require('./discovery');
+const { Wan } = require('./wan');
+const { Config } = require('./config');
+const { Updater, sha256File } = require('./updater');
+const { layoutAll } = require('./layout');
+
+const ROOT = path.join(__dirname, '..');
+const VMSG = new Set(['in', 'v-start', 'v-ack', 'v-key', 'v-quality', 'v-screen', 'chat']);
+
+/** Nombre que ven los demás si no se cambia: el usuario de Windows y, si no se puede leer, el nombre del PC. */
+function defaultName() {
+  try { return cleanName(os.userInfo().username || os.hostname()); } catch { return cleanName(os.hostname()); }
+}
+
+class Core extends EventEmitter {
+  /**
+   * @param {object} o
+   * @param {object} o.brand
+   * @param {Function} o.note           registro de errores
+   * @param {number} o.port, o.udp      puertos de la red local
+   * @param {Function} o.downloadsDir   carpeta de archivos recibidos
+   * @param {object} o.ui               peticiones a la interfaz: askFile(vid, f) -> Promise<bool>
+   * @param {object} o.update           { kind, portableExe, beforeApply() } o null
+   * @param {boolean} o.dev
+   */
+  constructor(o) {
+    super();
+    Object.assign(this, o);
+    this.netKey = deriveNetKey(o.brand.appId);
+    this.livePort = o.port;
+    this.problems = new Map();
+    this.gate = new PasswordGate();
+    this.askGate = new AskGate();
+    this.asks = new Map();      // sid -> resolver de la petición en pantalla
+    this.viewers = new Map();   // vid -> { target, session, perms, gen, clip }
+    this.screens = [];
+    this.lastClip = '';
+    this.focused = null;        // vid del visor que el usuario tiene delante
+    this.panelReady = false;
+    this.panelBeat = 0;
+    this.netChain = Promise.resolve();
+    this.crashes = [];
+    this.nextVid = 0;
+    this.quitting = false;
+  }
+
+  // ---------------------------------------------------------------- arranque y cierre
+  async start() {
+    const cfg = this.cfg = new Config(app.getPath('userData'), safeStorage, {
+      settings: { name: defaultName(), allowIncoming: true, internet: true, allowApproval: true, autostart: true, unattended: { control: true, clipboard: true, files: true } },
+    });
+    // Sin cifrado disponible no se toca nada: se perderian la identidad y las claves.
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Windows no permite usar el cifrado de esta cuenta. Cierra sesión y vuelve a entrar.');
+    await cfg.init();
+    // Hasta la 0.4.1 el nombre por defecto era el del PC ("desktop", "DESKTOP-AB12CD"...), que se repite mucho.
+    // Se hace una sola vez: después, el nombre es el que se elija en Ajustes, sea cual sea.
+    if (!cfg.data.nameFromUser) {
+      if (cfg.data.settings.name === os.hostname()) cfg.data.settings.name = defaultName();
+      cfg.data.nameFromUser = true;
+      cfg.save();
+    }
+    if (cfg.recovered) {
+      cfg.audit('config_recovered', { msg: cfg.recovered });
+      this.problems.set('config', cfg.recovered === 'copia' ? 'La configuración estaba dañada y se ha recuperado de la copia.' : 'La configuración estaba dañada y se ha empezado de cero. Revisa los ajustes.');
+    }
+    if (cfg.lost.length) {
+      if (!clearCryptoErrors()) throw new Error('El cifrado de Windows no responde. Reinicia el equipo.');
+      cfg.audit('secret_lost', { msg: cfg.lost.join(', ') });
+      this.problems.set('secrets', 'Windows no pudo abrir las claves guardadas (pasa al restablecer la contraseña de Windows). Vuelve a poner la contraseña. Si cambió el ID de este equipo, avisa a quien lo use.');
+    }
+    try { this.identity = loadIdentity(cfg.getSecret('identity')); } catch {
+      const fresh = createIdentity();
+      await cfg.setSecret('identity', fresh);
+      this.identity = loadIdentity(fresh);
+    }
+    // Hasta la 0.2 habia una clave de empresa y los ID se calculaban de otra forma: los contactos ya no valen.
+    if (cfg.getSecret('companyKey')) { await cfg.setSecret('companyKey', null); cfg.data.contacts = {}; cfg.save(); }
+    this.checkSave();
+    try { this.injector = new (require('./input-win').Injector)(); } catch (e) {
+      this.injector = { handle() {}, release() {} };
+      this.note('control de raton y teclado', e);
+      this.problems.set('input', 'No se pudo cargar el control de ratón y teclado: ' + e.message);
+    }
+    this.setupPanelIpc();
+    await this.refreshScreens();
+    for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => this.refreshScreens().catch(() => {}));
+    this.createPanel();
+    setInterval(() => this.watchPanel(), 2000);
+    await this.startNetwork();
+    powerMonitor.on('resume', () => this.startNetwork()); // tras suspender, la red suele ser otra
+    setInterval(() => this.pollClipboard(), 700);
+    this.startUpdater();
+  }
+  /** Cierra de verdad: deja de escuchar y corta sesiones. */
+  shutdown() {
+    if (this.quitting) return;
+    this.quitting = true;
+    if (this.panel && !this.panel.isDestroyed()) this.panel.setClosable(true); // si no, Windows no deja cerrarla
+    this.server?.close();
+    for (const v of this.viewers.values()) v.session?.end();
+    this.discovery?.stop();
+    this.wan?.stop();
+  }
+  /** El panel (captura) solo admite pedir la captura de escritorio. */
+  isPanel(wc) { return !!wc && wc === this.panel?.webContents; }
+  checkSave() {
+    if (this.cfg.saveError) this.problems.set('save', 'No se pudo guardar la configuración (' + this.cfg.saveError + '). Los cambios se perderán al cerrar.');
+    else this.problems.delete('save');
+  }
+  changed() { if (!this.quitting && this.identity) this.emit('state'); }
+  backoff() {
+    const now = Date.now();
+    this.crashes.push(now);
+    return this.crashes.filter((t) => now - t < 60_000).length > 5 ? 30_000 : 500;
+  }
+
+  // ---------------------------------------------------------------- captura (ventana oculta)
+  createPanel() {
+    // Captura de pantalla del equipo controlado. Nunca se muestra: quién está conectado se ve en la ventana principal.
+    const panel = this.panel = new BrowserWindow({
+      show: false, width: 200, height: 100, skipTaskbar: true, closable: false, focusable: false,
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
+    });
+    panel.loadFile(path.join(ROOT, 'ui', 'panel.html'));
+    panel.on('close', (e) => { if (!this.quitting) e.preventDefault(); });
+    panel.webContents.on('render-process-gone', (_e, d) => { if (this.panel === panel) this.panelLost(d.reason); });
+    panel.webContents.on('did-fail-load', (_e, code) => { if (this.panel === panel) this.panelLost('carga ' + code); });
+  }
+  /** Sin captura no hay control remoto: se cortan las sesiones y se vuelve a crear. */
+  panelLost(why) {
+    if (this.quitting) return;
+    this.note('captura caida', why);
+    this.panelReady = false;
+    const sessions = [...(this.server?.sessions.values() ?? [])];
+    if (sessions.length) this.cfg.audit('panel_lost', { msg: why });
+    for (const s of sessions) s.end('panel_lost');
+    const old = this.panel;
+    this.panel = null;
+    if (old && !old.isDestroyed()) old.destroy();
+    setTimeout(() => { if (!this.quitting && !this.panel) this.createPanel(); }, this.backoff());
+  }
+  watchPanel() {
+    const now = Date.now();
+    if (now - (this.lastWatch || 0) > 6000) this.panelBeat = now; // el equipo estuvo suspendido: se da margen
+    this.lastWatch = now;
+    if (this.panelReady && this.server?.sessions.size && now - this.panelBeat > 10_000) this.panelLost('no responde');
+  }
+  toPanel(c, d) { if (this.panel && !this.panel.isDestroyed()) this.panel.webContents.send(c, d); }
+  setupPanelIpc() {
+    const fromPanel = (fn) => (e, ...a) => { if (e.sender === this.panel?.webContents) return fn(...a); };
+    const hostS = (sid) => this.server?.sessions.get(sid);
+    ipcMain.on('panel:ready', fromPanel(() => { this.panelReady = true; this.panelBeat = Date.now(); this.pushSessions(); }));
+    ipcMain.on('panel:beat', fromPanel(() => { this.panelBeat = Date.now(); }));
+    ipcMain.on('panel:config', fromPanel((sid, c) => { const s = hostS(sid); if (s?.authorized) s.ch.send({ t: 'v-config', ...c }); }));
+    ipcMain.on('panel:frame', fromPanel((sid, buf) => hostS(sid)?.sendFrame(Buffer.from(buf))));
+    ipcMain.on('panel:error', fromPanel((sid, msg) => {
+      this.note('captura', msg);
+      const s = hostS(sid);
+      if (s?.authorized) s.ch.send({ t: 'v-config', error: String(msg).slice(0, 200) });
+    }));
+  }
+
+  // ---------------------------------------------------------------- red
+  /** Los cambios de red se aplican de uno en uno. */
+  startNetwork() {
+    this.netChain = this.netChain.then(() => this.applyNetwork()).catch((e) => { this.note('red', e); this.problems.set('net', 'Error de red: ' + e.message); this.changed(); });
+    return this.netChain;
+  }
+  async applyNetwork() {
+    if (this.quitting) return;
+    if (this.server) { const old = this.server; this.server = null; await old.close(); }
+    this.discovery?.stop();
+    this.discovery = null;
+    if (this.wan) { const old = this.wan; this.wan = null; await old.stop(); }
+    const s = this.cfg.data.settings, name = cleanName(s.name);
+    this.problems.delete('net');
+    this.problems.delete('disc');
+    if (s.allowIncoming) {
+      const srv = new HostServer({ identity: this.identity, netKey: this.netKey, name, deps: this.hostDeps() });
+      srv.on('session', (x) => this.onHostSession(x));
+      srv.on('change', () => this.pushSessions());
+      // Con el puerto ocupado (otro usuario de Windows, otro programa) vale cualquier otro: se anuncia el que sea.
+      for (const p of [this.port, 0]) {
+        try { this.livePort = await srv.listen(p); this.server = srv; break; } catch (e) {
+          if (e.code !== 'EADDRINUSE') { this.problems.set('net', 'No se puede escuchar en la red local: ' + e.code); break; }
+        }
+      }
+      this.server ??= srv; // sin red local sigue recibiendo por internet
+    }
+    const discovery = this.discovery = new Discovery({ netKey: this.netKey, id: this.identity.id, name, port: this.livePort, udpPort: this.udp, silent: !this.server });
+    discovery.on('change', () => this.changed());
+    discovery.on('problem', (c) => { this.problems.set('disc', `El descubrimiento en red no funciona (${c}). Puedes conectar por IP.`); this.changed(); });
+    discovery.start();
+    if (s.internet) {
+      const w = this.wan = new Wan({ netKey: this.netKey, id: this.identity.id, listen: !!this.server });
+      let last = '';
+      w.on('connection', (sock) => { if (this.wan === w && this.server) this.server.accept(sock); else sock.destroy(); });
+      w.on('change', () => this.changed());
+      w.on('problem', (e) => { const m = e?.message || String(e); if (m !== last) { last = m; this.note('internet', m); } });
+      w.start();
+    }
+    this.changed();
+  }
+
+  async refreshScreens() {
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+    const primary = screen.getPrimaryDisplay().id;
+    const displays = screen.getAllDisplays();
+    const screens = sources.map((src, i) => {
+      const d = displays.find((x) => String(x.id) === src.display_id) || displays[i] || displays[0];
+      return { id: String(d.id), sourceId: src.id, primary: d.id === primary, rect: screen.dipToScreenRect(null, d.bounds), label: `Pantalla ${i + 1}` };
+    }).sort((a, b) => b.primary - a.primary);
+    // Con varios monitores, la primera opción (y la de partida) es verlos todos juntos, igualados de tamaño.
+    if (screens.length > 1) {
+      const lay = layoutAll(screens.map((s) => s.rect)), src = new Map(screens.map((s) => [s.rect, s.sourceId]));
+      screens.unshift({
+        id: 'all', label: 'Todas las pantallas', primary: false, layout: lay, rect: { x: 0, y: 0, width: lay.width, height: lay.height },
+        parts: lay.parts.map((p) => ({ sourceId: src.get(p.rect), ...p.c })),
+      });
+    }
+    this.screens = screens;
+    for (const s of this.server?.sessions.values() ?? []) {
+      if (!s.authorized) continue;
+      s.ch.send({ t: 'screens', screens: this.publicScreens() });
+      if (s.video) this.startCapture(s);
+    }
+  }
+  publicScreens() { return this.screens.map(({ id, label, primary }) => ({ id, label, primary })); }
+
+  // ---------------------------------------------------------------- equipo controlado
+  hostDeps() {
+    return {
+      password: () => { const p = this.cfg.getSecret('password'); return p ? JSON.parse(p) : null; },
+      allowApproval: () => this.cfg.data.settings.allowApproval,
+      unattendedPerms: () => this.cfg.data.settings.unattended,
+      gate: this.gate, asks: this.askGate, injector: this.injector, downloadsDir: this.downloadsDir, screens: () => this.publicScreens(),
+      audit: (e, d) => { this.cfg.audit(e, d); this.changed(); },
+      askApproval: (s) => {
+        let done;
+        const result = new Promise((r) => { done = r; });
+        const finish = (v) => { clearTimeout(timer); this.asks.delete(s.sid); done(v); this.pushSessions(); };
+        const timer = setTimeout(() => finish(null), 45_000);
+        this.asks.set(s.sid, finish);
+        this.pushSessions();
+        return { result, cancel: () => finish(null) };
+      },
+    };
+  }
+  onHostSession(s) {
+    if (!this.panelReady) return s.end('not_ready'); // sin captura no se admite a nadie
+    s.on('granted', () => this.pushSessions());
+    s.on('clip', (text) => this.setClip(text));
+    s.on('chat', (text) => this.emit('host-chat', { sid: s.sid, text }));
+    s.on('file', (u) => {
+      this.emit('host-file', { sid: s.sid, ...u });
+      if (u.state === 'done') this.cfg.audit('file_' + u.dir, { peer: s.peer.id, name: u.name, size: u.size });
+    });
+    s.on('close', () => this.toPanel('panel:stop', { sid: s.sid }));
+    s.on('video', (m) => {
+      if (m.t === 'v-ack') return Number.isInteger(m.seq) ? this.toPanel('panel:ack', { sid: s.sid, seq: m.seq }) : undefined;
+      if (m.t === 'v-key') return this.toPanel('panel:key', { sid: s.sid });
+      if (m.t === 'v-start') {
+        const codecs = Array.isArray(m.codecs) ? m.codecs.filter((c) => typeof c === 'string').slice(0, 10) : [];
+        s.video = { codecs, quality: 'balanced', screen: this.screens[0]?.id };
+      }
+      if (!s.video) return;
+      if (['sharp', 'balanced', 'fast'].includes(m.quality)) s.video.quality = m.quality;
+      if (m.t === 'v-screen') s.video.screen = String(m.id);
+      this.startCapture(s);
+    });
+  }
+  startCapture(s) {
+    const sc = this.screens.find((x) => x.id === s.video.screen) || this.screens[0];
+    if (!sc) return;
+    s.video.screen = sc.id;
+    s.screenRect = sc.rect;
+    s.screenLayout = sc.layout; // solo en "Todas": cada zona de la imagen lleva a su monitor
+    this.toPanel('panel:start', { sid: s.sid, sourceId: sc.sourceId, parts: sc.parts, width: sc.rect.width, height: sc.rect.height, quality: s.video.quality, codecs: s.video.codecs });
+  }
+  sessionList() {
+    return [...(this.server?.sessions.values() ?? [])].filter((s) => s.authorized || this.asks.has(s.sid))
+      .map((s) => ({ sid: s.sid, id: s.peer.id, name: s.peer.name, ip: s.remoteAddress, internet: s.internet, active: s.authorized, perms: s.perms, since: s.since }));
+  }
+  /** Cambian las peticiones o sesiones: la interfaz se actualiza y, si hay algo nuevo, se pone delante. */
+  pushSessions() {
+    const list = this.sessionList();
+    this.changed();
+    const key = list.map((x) => x.sid + x.active).join();
+    if (key !== this.sessionKey) this.emit('attention', { ask: list.some((x) => !x.active), live: list.filter((x) => x.active).map((x) => x.name), fresh: !!key });
+    this.sessionKey = key;
+  }
+  hostSession(sid) { return this.server?.sessions.get(sid); }
+  async hostDecide(sid, perms) { this.asks.get(sid)?.(perms || null); }
+  async hostEnd(sid) { this.hostSession(sid)?.end('host_closed'); }
+  async hostPerm(sid, k, v) { this.hostSession(sid)?.setPerm(k, v); this.pushSessions(); }
+  async hostSay(sid, text) { const s = this.hostSession(sid); if (s?.authorized) s.ch.send({ t: 'chat', text: String(text).slice(0, 2000) }); }
+  async hostSendFiles(sid, paths) {
+    const s = this.hostSession(sid);
+    if (!s?.authorized || !s.perms.files || !Array.isArray(paths)) return;
+    for (const f of paths) if (typeof f === 'string') await s.files.send(f).catch(() => {});
+  }
+
+  // ---------------------------------------------------------------- portapapeles
+  setClip(text) { this.lastClip = text; clipboard.writeText(text); }
+  pollClipboard() {
+    const hosts = [...(this.server?.sessions.values() ?? [])].filter((s) => s.authorized && s.perms.clipboard);
+    const v = this.viewers.get(this.focused);
+    const focused = v?.session?.granted && v.perms?.clipboard ? v : null;
+    const text = clipboard.readText();
+    if (text.length > MAX_TEXT) return;
+    const changed = text !== this.lastClip;
+    this.lastClip = text; // se sigue siempre, para no enviar lo copiado antes de la sesion
+    if (!text) return;
+    if (changed) for (const s of hosts) s.ch.send({ t: 'clip', text });
+    // Solo la sesion que el usuario tiene delante recibe su portapapeles.
+    if (focused && focused.clip !== text) { focused.clip = text; focused.session.send({ t: 'clip', text }); }
+  }
+
+  // ---------------------------------------------------------------- equipo que controla
+  resolveTarget(text) {
+    const t = String(text ?? '').trim();
+    const digits = t.replace(/[\s-]/g, '');
+    if (/^\d{9}$/.test(digits)) {
+      if (digits === this.identity.id) throw new Error('self');
+      // Todas las vias a la vez; si el equipo se ve en la red local, internet espera un poco.
+      const near = this.discovery?.peers.get(digits), known = this.cfg.data.contacts[digits], routes = [];
+      for (const p of [near, known]) {
+        if (p?.host && !routes.some((r) => r.host === p.host && r.port === (p.port || this.port))) routes.push({ host: p.host, port: p.port || this.port });
+      }
+      if (this.wan) routes.push({ wan: this.wan, id: digits, delay: near ? 2500 : 0 });
+      if (!routes.length) throw new Error('no_route');
+      return { routes, expectId: digits, expectPub: known?.pub };
+    }
+    const m = t.match(/^([a-zA-Z0-9][\w.-]*)(?::(\d{1,5}))?$/);
+    if (!m || Number(m[2]) > 65535) throw new Error('bad_target');
+    return { routes: [{ host: m[1], port: Number(m[2]) || this.port }] };
+  }
+  /** Comprueba un destino antes de abrir el visor: null si vale, o el motivo. */
+  async checkTarget(t) { try { this.resolveTarget(t); return null; } catch (e) { return e.message; } }
+  async viewerOpen(target) {
+    const vid = ++this.nextVid;
+    this.viewers.set(vid, { target: String(target), session: null, perms: null, gen: 0, clip: clipboard.readText() });
+    return vid;
+  }
+  async viewerClose(vid) {
+    const v = this.viewers.get(vid);
+    if (!v) return;
+    this.viewers.delete(vid);
+    v.gen++;
+    v.session?.end();
+    if (this.focused === vid) this.focused = null;
+  }
+  async viewerFocus(vid, on) {
+    if (on) this.focused = vid; else if (this.focused === vid) this.focused = null;
+    const v = this.viewers.get(vid);
+    if (!on && v?.session?.granted) v.session.send({ t: 'in', k: 'release' });
+  }
+  async viewerAsk(vid) { this.viewers.get(vid)?.session?.ask(); }
+  async viewerPassword(vid, pw) { this.viewers.get(vid)?.session?.password(String(pw).slice(0, 256)); }
+  async viewerMsg(vid, m) { const s = this.viewers.get(vid)?.session; if (m && VMSG.has(m.t) && s?.granted) s.send(m); }
+  async viewerSendFiles(vid, paths) {
+    const s = this.viewers.get(vid)?.session;
+    if (!s?.granted || !Array.isArray(paths)) return;
+    for (const p of paths) if (typeof p === 'string') await s.files.send(p).catch(() => {});
+  }
+  async viewerConnect(vid) {
+    const v = this.viewers.get(vid);
+    if (!v) return;
+    const gen = ++v.gen; // solo cuenta el intento mas reciente
+    const live = () => gen === v.gen && this.viewers.get(vid) === v;
+    const tell = (k, data) => { if (live()) this.emit('viewer', { vid, k, ...data }); };
+    const prev = v.session;
+    v.session = null;
+    prev?.end();
+    tell('status', { reason: 'connecting' });
+    let s;
+    try {
+      s = await ViewerSession.connect({
+        ...this.resolveTarget(v.target), identity: this.identity, netKey: this.netKey, name: cleanName(this.cfg.data.settings.name), downloadsDir: this.downloadsDir,
+        acceptFile: (f) => (live() ? this.ui.askFile(vid, { name: f.name, size: f.size, peer: s.peer.name }) : false),
+      });
+    } catch (e) { return tell('closed', { reason: e.message }); }
+    if (!live()) return s.end();
+    v.session = s;
+    s.on('welcome', (m) => {
+      const sock = s.ch.socket;
+      const c = this.cfg.data.contacts;
+      c[s.peer.id] = { ...c[s.peer.id], id: s.peer.id, name: s.peer.name, pub: s.peer.pub, ...(sock.remoteAddress && !sock.internet && { host: sock.remoteAddress.replace(/^::ffff:/, ''), port: sock.remotePort }), last: Date.now() };
+      this.cfg.save(); // si falla se avisa, pero la conexion sigue
+      this.checkSave();
+      this.changed();
+      tell('welcome', { password: !!m.password, approval: !!m.approval, name: s.peer.name, id: s.peer.id });
+    });
+    s.on('granted', (m) => { v.perms = m.perms; this.cfg.audit('outgoing', { peer: s.peer.id, name: s.peer.name }); tell('granted', { perms: m.perms, screens: m.screens }); });
+    s.on('denied', (r) => tell('denied', { reason: r }));
+    s.on('info', (m) => { if (m.t === 'perms') v.perms = m.perms; tell(m.t, { data: m }); });
+    s.on('frame', (buf) => { if (live()) this.emit('frame', vid, buf); });
+    s.on('clip', (text) => { v.clip = text; this.setClip(text); });
+    s.on('chat', (text) => tell('chat', { text }));
+    s.on('file', (u) => tell('file', { u }));
+    s.on('close', (r) => { if (v.session === s) { v.session = null; tell('closed', { reason: r }); } });
+    s.start();
+  }
+
+  // ---------------------------------------------------------------- estado y ajustes
+  async state() {
+    const cfg = this.cfg;
+    const peers = new Map(Object.values(cfg.data.contacts).map((c) => [c.id, { id: c.id, name: c.alias || c.name, host: c.host, last: c.last, online: false, saved: true }]));
+    for (const p of this.discovery?.peers.values() ?? []) peers.set(p.id, { ...peers.get(p.id), id: p.id, name: cfg.data.contacts[p.id]?.alias || p.name, host: p.host, online: true, skew: p.skew });
+    // Sin adaptadores virtuales (WSL, Hyper-V, VPN...): solo despistan al decir "mi IP".
+    const all = Object.entries(os.networkInterfaces()).flatMap(([n, l]) => l.filter((i) => i.family === 'IPv4' && !i.internal).map((i) => ({ n, a: i.address })));
+    const real = all.filter((i) => !/vEthernet|Hyper-V|WSL|VirtualBox|VMware|Docker|Tailscale|ZeroTier|Hamachi|Radmin|Npcap|Loopback/i.test(i.n));
+    const ips = (real.length ? real : all).map((i) => i.a);
+    const u = this.updater;
+    return {
+      sessions: this.sessionList(), brand: this.brand, version: app.getVersion(), update: u && { state: u.state, version: u.version }, id: this.identity.id, ips, port: this.livePort,
+      problem: [...this.problems.values()].join(' ') || null, settings: cfg.data.settings, hasPassword: !!cfg.getSecret('password'), listening: !!this.server,
+      internet: this.wan ? this.wan.state : 'off', peers: [...peers.values()].sort((a, b) => b.online - a.online || a.name.localeCompare(b.name)), audit: cfg.readAudit(60),
+      dataDir: app.getPath('userData'),
+    };
+  }
+  async setPassword(pw) {
+    const cfg = this.cfg;
+    if (!pw) { await cfg.setSecret('password', null); this.checkSave(); this.changed(); return cfg.saveError ? 'No se pudo guardar.' : null; }
+    const weak = weakPassword(String(pw));
+    if (weak) return weak;
+    await cfg.setSecret('password', JSON.stringify(await makePassword(String(pw))));
+    this.checkSave();
+    this.changed();
+    return cfg.saveError ? 'No se pudo guardar en el disco.' : null;
+  }
+  async setSettings(s) {
+    const cfg = this.cfg, cur = cfg.data.settings;
+    cfg.data.settings = {
+      name: cleanName(s.name), allowIncoming: !!s.allowIncoming, internet: !!s.internet, allowApproval: !!s.allowApproval, autostart: !!s.autostart,
+      unattended: { control: !!s.unattended?.control, clipboard: !!s.unattended?.clipboard, files: !!s.unattended?.files },
+    };
+    cfg.save();
+    this.checkSave();
+    const n = cfg.data.settings;
+    if (cur.name !== n.name || cur.internet !== n.internet || cur.allowIncoming !== n.allowIncoming) await this.startNetwork(); else this.changed();
+    return null;
+  }
+  async setAlias(id, alias) { const c = this.cfg.data.contacts[id]; if (c) { c.alias = alias ? cleanName(alias) : undefined; this.cfg.save(); this.changed(); } }
+  async forget(id) { delete this.cfg.data.contacts[id]; this.cfg.save(); this.changed(); }
+
+  // ---------------------------------------------------------------- actualizaciones
+  startUpdater() {
+    const up = this.update, brand = this.brand;
+    if (!up?.kind || !brand.updateRepo || !brand.updateKey) return;
+    if (up.portableExe) fs.rm(up.portableExe + '.old', { force: true }, () => {});
+    const u = this.updater = new Updater({
+      repo: brand.updateRepo, publicKey: brand.updateKey, appId: brand.appId, current: app.getVersion(), kind: up.kind,
+      dir: path.join(app.getPath('userData'), 'actualizaciones'), fetch: (x) => net.fetch(x),
+      // Pruebas: otro origen y sin esperar. Lo descargado tiene que venir firmado igualmente.
+      base: process.env.RD_UPDATE_BASE || undefined, first: process.env.RD_UPDATE_BASE ? 3000 : undefined,
+    });
+    let last = '';
+    u.on('change', () => this.changed());
+    u.on('problem', (e) => { if (e.message !== last) { last = e.message; this.note('actualizacion', e.message); } });
+    u.start();
+    setInterval(() => { if (u.ready && !this.applying && this.idle()) this.applyUpdate().catch((e) => { this.applying = false; this.note('actualizacion', e); }); }, 30_000);
+  }
+  /** Nadie conectado, ni pidiendo entrar, ni controlando otro equipo desde aquí. */
+  idle() { return !this.server?.sessions.size && !this.asks.size && !this.viewers.size; }
+  async applyUpdate() {
+    const u = this.updater, up = this.update;
+    this.applying = true;
+    if (!(await u.verifyReady())) { u.ready = null; this.applying = false; return u.start(); }
+    if (!this.idle()) { this.applying = false; return; }
+    const { file, version } = u.ready;
+    this.note('actualizacion', `${app.getVersion()} -> ${version}`);
+    up.beforeApply?.();
+    if (up.kind === 'installer') {
+      await launch(file, ['/S', '--updated', '--force-run']);
+    } else {
+      const exe = up.portableExe, next = exe + '.new', old = exe + '.old';
+      fs.copyFileSync(file, next);
+      if ((await sha256File(next)) !== u.ready.sha256) { fs.rmSync(next, { force: true }); throw new Error('copia dañada'); }
+      fs.rmSync(old, { force: true });
+      fs.renameSync(exe, old); // un .exe que no está en marcha se puede renombrar
+      fs.renameSync(next, exe);
+      try { await launch(exe, ['--updated', '--wait-pid=' + process.pid]); } catch (e) {
+        fs.rmSync(exe, { force: true });
+        fs.renameSync(old, exe);
+        throw e;
+      }
+    }
+    this.emit('quit');
+  }
+}
+
+function launch(file, args) {
+  return new Promise((resolve, reject) => {
+    const child = require('node:child_process').spawn(file, args, { detached: true, stdio: 'ignore', cwd: path.dirname(file) });
+    child.once('error', reject);
+    child.once('spawn', () => { child.unref(); resolve(); });
+  });
+}
+
+module.exports = { Core };

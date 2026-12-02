@@ -132,6 +132,8 @@ async function launch(name, port) {
       for (const n of ['host', 'visor']) { try { console.log(n, fs.readFileSync(path.join(tmp, n, 'audit.jsonl'), 'utf8')); } catch {} }
       const pg = H.a.windows().find((w) => w.url().endsWith('panel.html')), vw = V.a.windows().find((w) => w.url().endsWith('viewer.html'));
       if (pg) console.log('panel', await pg.evaluate(() => JSON.stringify([...caps.values()].map((c) => ({ o: c.o, sent: c.sent, acked: c.acked, frames: c.frames, enc: c.enc?.state, w: c.w, h: c.h, conf: c.conf, last: !!c.last })))).catch(String));
+      console.log('host home', await H.home.evaluate(() => JSON.stringify({ ses: document.getElementById('sessions').innerHTML.length, st: st && st.sessions, url: location.href })).catch(String), await H.a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.webContents.getURL().split('/').pop() + ':' + w.isVisible())).catch(String));
+      console.log('host core', await H.a.evaluate(() => { const c = global.rdCore; return JSON.stringify({ asks: c.asks.size, ses: [...(c.server?.sessions.values() || [])].map((s) => ({ a: s.authorized, peer: s.peer && s.peer.id })), ready: c.panelReady, port: c.livePort }); }).catch(String));
       if (vw) console.log('viewer', await vw.evaluate(() => JSON.stringify({ live, conf, waitKey, dec: dec?.state, q: dec?.decodeQueueSize, frames, st: document.getElementById('status').textContent, w: canvas.width })).catch(String));
     }
     throw e;
