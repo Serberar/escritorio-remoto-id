@@ -76,6 +76,7 @@ api.on('home:file', ({ sid, ...u }) => {
 function render(s) {
   st = s;
   renderSessions(s.sessions);
+  applyTheme(s.settings.theme);
   applyBrand(s.brand);
   $('myid').textContent = fmt(s.id);
   $('myname').textContent = s.settings.name;
@@ -106,6 +107,7 @@ function render(s) {
   if (!loaded) {
     loaded = true;
     $('s-name').value = s.settings.name;
+    $('s-theme').value = s.settings.theme || 'system';
     for (const k of ['allowIncoming', 'internet', 'allowApproval', 'autostart']) $('s-' + k).checked = s.settings[k];
     for (const k of ['control', 'clipboard', 'files']) $('u-' + k).checked = s.settings.unattended[k];
   }
@@ -133,6 +135,7 @@ $('setform').onsubmit = async (e) => {
   $('setok').textContent = 'Guardado.';
   setTimeout(() => { $('setok').textContent = ''; }, 2500);
 };
+$('s-theme').onchange = () => { applyTheme($('s-theme').value); api.invoke('home:theme', $('s-theme').value); }; // se aplica al momento, sin Guardar
 $('rename').onclick = () => { document.querySelector('nav [data-tab="t-set"]').click(); $('s-name').focus(); $('s-name').select(); };
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
   for (const x of document.querySelectorAll('nav button')) x.setAttribute('aria-current', x === b);

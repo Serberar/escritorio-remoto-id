@@ -67,7 +67,7 @@ class Core extends EventEmitter {
   // ---------------------------------------------------------------- arranque y cierre
   async start() {
     const cfg = this.cfg = new Config(app.getPath('userData'), safeStorage, {
-      settings: { name: defaultName(), allowIncoming: true, internet: true, allowApproval: true, autostart: true, unattended: { control: true, clipboard: true, files: true } },
+      settings: { name: defaultName(), theme: 'system', allowIncoming: true, internet: true, allowApproval: true, autostart: true, unattended: { control: true, clipboard: true, files: true } },
     });
     // Sin cifrado disponible no se toca nada: se perderian la identidad y las claves.
     if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Windows no permite usar el cifrado de esta cuenta. Cierra sesión y vuelve a entrar.');
@@ -452,7 +452,7 @@ class Core extends EventEmitter {
   async setSettings(s) {
     const cfg = this.cfg, cur = cfg.data.settings;
     cfg.data.settings = {
-      name: cleanName(s.name), allowIncoming: !!s.allowIncoming, internet: !!s.internet, allowApproval: !!s.allowApproval, autostart: !!s.autostart,
+      name: cleanName(s.name), theme: cur.theme, allowIncoming: !!s.allowIncoming, internet: !!s.internet, allowApproval: !!s.allowApproval, autostart: !!s.autostart,
       unattended: { control: !!s.unattended?.control, clipboard: !!s.unattended?.clipboard, files: !!s.unattended?.files },
     };
     cfg.save();
@@ -460,6 +460,13 @@ class Core extends EventEmitter {
     const n = cfg.data.settings;
     if (cur.name !== n.name || cur.internet !== n.internet || cur.allowIncoming !== n.allowIncoming) await this.startNetwork(); else this.changed();
     return null;
+  }
+  /** Tema de las ventanas: el de Windows, claro u oscuro. */
+  async setTheme(t) {
+    if (!['system', 'light', 'dark'].includes(t)) return;
+    this.cfg.data.settings.theme = t;
+    this.cfg.save();
+    this.changed();
   }
   async setAlias(id, alias) { const c = this.cfg.data.contacts[id]; if (c) { c.alias = alias ? cleanName(alias) : undefined; this.cfg.save(); this.changed(); } }
   async forget(id) { delete this.cfg.data.contacts[id]; this.cfg.save(); this.changed(); }

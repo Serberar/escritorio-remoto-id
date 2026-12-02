@@ -3,7 +3,7 @@
  * Interfaz: ventana principal, visores, bandeja y diálogos. Corre siempre como el usuario de Windows.
  * Habla con el núcleo (core.js) solo por sus métodos asíncronos y sus eventos, sea en el mismo proceso o por rpc.js.
  */
-const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, nativeImage, shell, nativeTheme } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 
@@ -109,6 +109,11 @@ class UI {
     this.pushing = true;
     this.core.state().then((s) => {
       this.last = s;
+      nativeTheme.themeSource = s.settings.theme || 'system';
+      if (s.settings.theme !== this.theme) {
+        this.theme = s.settings.theme;
+        for (const { win } of this.viewers.values()) if (!win.isDestroyed()) win.webContents.send('viewer:event', { k: 'theme', theme: this.theme });
+      }
       if (this.autostart && !this.autostartSet) { this.autostartSet = true; this.applyAutostart(s.settings.autostart); }
       if (!this.quitting) this.toHome('home:state', s);
     }).catch((e) => this.note('estado', e)).finally(() => {
@@ -180,6 +185,7 @@ class UI {
       if (before !== !!s.autostart) this.applyAutostart(!!s.autostart);
       return r;
     }));
+    ipcMain.handle('home:theme', fromHome((t) => { if (['system', 'light', 'dark'].includes(t)) nativeTheme.themeSource = t; return core.setTheme(t); }));
     ipcMain.handle('home:alias', fromHome((id, alias) => core.setAlias(id, alias)));
     ipcMain.handle('home:forget', fromHome((id) => core.forget(id)));
     ipcMain.handle('home:folder', fromHome(() => this.openDownloads()));
@@ -193,7 +199,7 @@ class UI {
       if (r.filePaths.length) quiet(core.hostSendFiles(sid, r.filePaths));
     }));
 
-    ipcMain.on('viewer:ready', fromViewer((v) => { v.win.webContents.send('viewer:event', { k: 'brand', brand: this.brand }); quiet(core.viewerConnect(v.vid)); }));
+    ipcMain.on('viewer:ready', fromViewer((v) => { v.win.webContents.send('viewer:event', { k: 'brand', brand: this.brand, theme: this.last?.settings?.theme }); quiet(core.viewerConnect(v.vid)); }));
     ipcMain.on('viewer:reconnect', fromViewer((v) => quiet(core.viewerConnect(v.vid))));
     ipcMain.on('viewer:ask', fromViewer((v) => quiet(core.viewerAsk(v.vid))));
     ipcMain.on('viewer:password', fromViewer((v, pw) => quiet(core.viewerPassword(v.vid, String(pw)))));
