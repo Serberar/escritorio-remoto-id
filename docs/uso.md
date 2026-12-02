@@ -77,6 +77,7 @@ En la versión instalada, estos ajustes solo los puede cambiar un administrador 
 - **Quién puede conectarse**: una lista de ID. Si la rellenas, solo esos equipos pueden ni siquiera pedir acceso.
 - **Permisos al entrar con contraseña**.
 - **Iniciar con Windows**: solo en el portable. Instalado, el servicio arranca siempre con el equipo.
+- **Actualizaciones**: se buscan solas cada 6 horas y se instalan cuando no hay sesiones. **Buscar actualizaciones** comprueba al momento y **Actualizar ahora** instala la nueva versión sin esperar (si hay sesiones abiertas, avisa antes).
 
 ## Archivos
 
