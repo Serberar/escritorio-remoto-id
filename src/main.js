@@ -139,13 +139,19 @@ function shutdown() {
 }
 
 // ---------------------------------------------------------------- arranque
+/** Nombre que ven los demás si no se cambia: el usuario de Windows y, si no se puede leer, el nombre del PC. */
+function defaultName() {
+  try { return cleanName(os.userInfo().username || os.hostname()); } catch { return cleanName(os.hostname()); }
+}
 async function main() {
   cfg = new Config(app.getPath('userData'), safeStorage, {
-    settings: { name: os.hostname(), allowIncoming: true, internet: true, allowApproval: true, autostart: true, unattended: { control: true, clipboard: true, files: true } },
+    settings: { name: defaultName(), allowIncoming: true, internet: true, allowApproval: true, autostart: true, unattended: { control: true, clipboard: true, files: true } },
   });
   // Sin cifrado disponible no se toca nada: se perderian la identidad y las claves.
   if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Windows no permite usar el cifrado de esta cuenta. Cierra sesión y vuelve a entrar.');
   await cfg.init();
+  // Hasta la 0.4.1 el nombre por defecto era el del PC ("desktop", "DESKTOP-AB12CD"...), que se repite mucho.
+  if (cfg.data.settings.name === os.hostname() && defaultName() !== os.hostname()) { cfg.data.settings.name = defaultName(); cfg.save(); }
   if (cfg.recovered) {
     cfg.audit('config_recovered', { msg: cfg.recovered });
     problems.set('config', cfg.recovered === 'copia' ? 'La configuración estaba dañada y se ha recuperado de la copia.' : 'La configuración estaba dañada y se ha empezado de cero. Revisa los ajustes.');
