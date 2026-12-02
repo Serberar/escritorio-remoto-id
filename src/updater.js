@@ -96,9 +96,16 @@ class Updater extends EventEmitter {
     if (buf.length > limit) throw new Error('too_big');
     return buf;
   }
-  /** Busca una versión nueva y, si la hay, la descarga y la deja lista. Devuelve true si hay algo que aplicar. */
-  async check() {
-    if (this.ready) return true;
+  /**
+   * Busca una versión nueva y, si la hay, la descarga y la deja lista. Devuelve true si hay algo que aplicar.
+   * Si ya hay una búsqueda en marcha (la automática o la pedida a mano), se espera a esa.
+   */
+  check() {
+    if (this.ready) return Promise.resolve(true);
+    this.inflight ??= this._check().finally(() => { this.inflight = null; });
+    return this.inflight;
+  }
+  async _check() {
     this._set('checking');
     const body = await this._get(this.url('latest.json'), MAX_MANIFEST);
     if (!body) { this._set('idle'); return false; } // aún no hay versiones publicadas

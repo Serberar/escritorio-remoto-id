@@ -213,6 +213,8 @@ class UI {
     }));
     ipcMain.handle('home:theme', fromHome((t) => { if (['system', 'light', 'dark'].includes(t)) nativeTheme.themeSource = t; return core.setTheme(t); }));
     ipcMain.handle('home:wake', fromHome((id) => core.wake(String(id))));
+    ipcMain.handle('home:update-check', fromHome(() => core.updateCheck()));
+    ipcMain.handle('home:update-apply', fromHome(() => core.updateApply()));
     ipcMain.handle('home:totp-setup', fromHome(() => core.totpSetup()));
     ipcMain.handle('home:totp-confirm', fromHome((c) => core.totpConfirm(String(c ?? ''))));
     ipcMain.handle('home:totp-disable', fromHome(() => core.totpDisable()));

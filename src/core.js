@@ -797,11 +797,29 @@ class Core extends EventEmitter {
   }
   /** Nadie conectado, ni pidiendo entrar, ni controlando otro equipo desde aquí. */
   idle() { return !this.server?.sessions.size && !this.asks.size && !this.viewers.size; }
-  async applyUpdate() {
+  /** "Buscar actualizaciones": ahora, sin esperar a la búsqueda automática. */
+  async updateCheck() {
+    const u = this.updater;
+    if (!u) return { error: 'Esta copia no se actualiza sola (es de desarrollo).' };
+    try {
+      const has = await u.check();
+      return { has, version: u.version || null, current: app.getVersion() };
+    } catch (e) {
+      u.error = e.message; u._set('error');
+      return { error: 'No se pudo comprobar (' + e.message + '). Revisa la conexión a internet.' };
+    }
+  }
+  /** "Actualizar ahora": aunque haya sesiones, porque lo pide quien está delante. */
+  async updateApply() {
+    if (!this.updater?.ready) return 'No hay ninguna actualización descargada. Pulsa Buscar actualizaciones.';
+    this.applyUpdate(true).catch((e) => { this.applying = false; this.note('actualizacion', e); });
+    return null;
+  }
+  async applyUpdate(force) {
     const u = this.updater, up = this.update;
     this.applying = true;
     if (!(await u.verifyReady())) { u.ready = null; this.applying = false; return u.start(); }
-    if (!this.idle()) { this.applying = false; return; }
+    if (!force && !this.idle()) { this.applying = false; return; }
     const { file, version } = u.ready;
     this.note('actualizacion', `${app.getVersion()} -> ${version}`);
     up.beforeApply?.();

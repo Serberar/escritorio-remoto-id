@@ -55,6 +55,10 @@
         <div class="row"><button type="button" id="totpon">Activar doble factor</button><button type="button" id="totpoff" hidden>Quitar doble factor</button></div>
         <p id="totperr" role="status"></p>
       </form>
+      <section class="card"><h2>Actualizaciones</h2>
+        <p id="updstate" class="muted"></p>
+        <div class="row"><button type="button" id="updcheck">Buscar actualizaciones</button><button type="button" class="primary" id="updapply" hidden>Actualizar ahora</button></div>
+      </section>
     </section>
     <section class="tab" id="t-log" hidden><div class="head"><h2>Registro de este equipo</h2><div class="row"><button id="export">Exportar CSV</button><button id="openlog">Abrir carpeta de registros</button></div></div><div class="tw"><table><thead><tr><th>Fecha</th><th>Evento</th><th>Detalle</th></tr></thead><tbody id="audit"></tbody></table></div></section>
   </main>

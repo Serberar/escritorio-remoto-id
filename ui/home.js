@@ -112,6 +112,12 @@ function render(s) {
   $('totpoff').hidden = !s.settings.totp;
   $('haspw').textContent = s.hasPassword ? 'Hay una contraseña configurada.' : 'Sin contraseña: solo se entra si alguien acepta en pantalla.';
   $('delpw').hidden = !s.hasPassword;
+  // Actualizaciones: estado de la automática y botones para buscar y aplicar al momento.
+  const up = s.update;
+  $('updcheck').disabled = !up || up.state === 'checking' || up.state === 'downloading';
+  $('updapply').hidden = up?.state !== 'ready';
+  if (!updMsg) $('updstate').textContent = !up ? `Versión ${s.version}. Esta copia no se actualiza sola.`
+    : { checking: 'Buscando...', downloading: `Descargando la versión ${up.version}...`, ready: `La versión ${up.version} está lista para instalar.`, error: `Versión ${s.version}. La última búsqueda falló; prueba otra vez.` }[up.state] || `Versión ${s.version}. Se busca sola cada 6 horas.`;
   $('ver').textContent = `${s.brand.appName} ${s.version} · puerto ${s.port}` + (UPDATE[s.update?.state] ? ' · ' + UPDATE[s.update.state](s.update.version) : '');
   $('by').textContent = 'Creado por ' + s.brand.company;
   if (!loaded) {
@@ -153,6 +159,26 @@ $('totpok').onclick = async () => {
   if (!err) { $('totpsetup').hidden = true; $('totpsecret').textContent = ''; }
 };
 $('totpoff').onclick = async () => { $('totperr').textContent = (await api.invoke('home:totp-disable')) || 'Doble factor quitado.'; };
+let updMsg = false; // un mensaje de la última pulsación manda sobre el estado, hasta que cambie
+$('updcheck').onclick = async () => {
+  updMsg = true;
+  $('updstate').textContent = 'Buscando...';
+  $('updcheck').disabled = true;
+  const r = await api.invoke('home:update-check');
+  $('updcheck').disabled = false;
+  $('updstate').textContent = r.error || (r.has ? `La versión ${r.version} está lista para instalar.` : `Tienes la última versión (${r.current}).`);
+  $('updapply').hidden = !r.has;
+  setTimeout(() => { updMsg = false; }, 15000);
+};
+$('updapply').onclick = async () => {
+  const busy = (st?.sessions || []).some((x) => x.active);
+  if (busy && !confirm('Hay sesiones abiertas: actualizar ahora las cortará. ¿Seguir?')) return;
+  updMsg = true;
+  $('updapply').disabled = true;
+  const err = await api.invoke('home:update-apply');
+  $('updstate').textContent = err || 'Actualizando... El programa se cerrará y volverá a abrirse solo en unos segundos.';
+  $('updapply').disabled = false;
+};
 $('export').onclick = () => api.invoke('home:export');
 $('delpw').onclick = () => api.invoke('home:password', null);
 $('folder').onclick = () => api.invoke('home:folder');

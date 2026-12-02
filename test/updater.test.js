@@ -97,3 +97,17 @@ test('la clave pública del programa es válida', () => {
   assert.ok(brand.updateRepo && /^[\w.-]+\/[\w.-]+$/.test(brand.updateRepo));
   assert.equal(crypto.createPublicKey({ key: Buffer.from(brand.updateKey, 'base64'), format: 'der', type: 'spki' }).asymmetricKeyType, 'ed25519');
 });
+
+test('dos búsquedas a la vez (la automática y la pedida a mano) comparten una sola descarga', async () => {
+  const m = manifest();
+  let gets = 0;
+  const { srv, base } = await serve({ '/latest.json': m.body, '/latest.json.sig': m.sig, '/setup.exe': payload });
+  try {
+    const u = updater(base, { fetch: (url) => { if (url.endsWith('setup.exe')) gets++; return fetch(url); } });
+    const [a, b] = await Promise.all([u.check(), u.check()]);
+    assert.equal(a, true); assert.equal(b, true);
+    assert.equal(gets, 1);
+    assert.equal(await u.check(), true); // ya lista: no vuelve a descargar
+    assert.equal(gets, 1);
+  } finally { srv.close(); }
+});
