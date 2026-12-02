@@ -58,6 +58,7 @@ class UI {
     core.on('state', () => this.pushHome());
     core.on('viewer', (e) => this.onViewerEvent(e));
     core.on('frame', (vid, buf) => { const w = this.byVid.get(vid); if (w && !w.isDestroyed()) w.webContents.send('viewer:frame', buf); });
+    core.on('audio', (vid, buf) => { const w = this.byVid.get(vid); if (w && !w.isDestroyed()) w.webContents.send('viewer:audio', buf); });
     core.on('host-chat', (d) => { this.toHome('home:chat', d); if (!this.home?.isFocused()) this.home?.flashFrame(true); });
     core.on('host-file', (d) => this.toHome('home:file', d));
     core.on('attention', (a) => this.attention(a));
@@ -184,8 +185,10 @@ class UI {
   // ---------------------------------------------------------------- mensajes de las ventanas
   setupIpc() {
     const core = this.core;
-    const onHome = (fn) => (e, ...a) => { if (e.sender === this.home?.webContents) return fn(...a); };
-    const fromHome = (fn) => (e, ...a) => { if (e.sender !== this.home?.webContents) throw new Error('no permitido'); return fn(...a); };
+    // Al cerrar, las ventanas se destruyen y leer su webContents lanzaría un error: se comprueba antes.
+    const homeWc = () => (this.home && !this.home.isDestroyed() ? this.home.webContents : null);
+    const onHome = (fn) => (e, ...a) => { if (e.sender === homeWc()) return fn(...a); };
+    const fromHome = (fn) => (e, ...a) => { if (e.sender !== homeWc()) throw new Error('no permitido'); return fn(...a); };
     const fromViewer = (fn) => (e, ...a) => { const v = this.viewers.get(e.sender.id); if (v) return fn(v, ...a); };
     const quiet = (p) => p?.catch?.((e) => this.note('ipc', e));
 

@@ -25,7 +25,7 @@ const { Updater, sha256File } = require('./updater');
 const { layoutAll } = require('./layout');
 
 const ROOT = path.join(__dirname, '..');
-const VMSG = new Set(['in', 'v-start', 'v-ack', 'v-key', 'v-quality', 'v-screen', 'chat', 'power', 'privacy', 'rec']);
+const VMSG = new Set(['in', 'v-start', 'v-ack', 'v-key', 'v-quality', 'v-screen', 'chat', 'power', 'privacy', 'rec', 'a-start', 'a-stop']);
 
 /** Nombre que ven los demás si no se cambia: el usuario de Windows y, si no se puede leer, el nombre del PC. */
 function defaultName() {
@@ -165,7 +165,9 @@ class Core extends EventEmitter {
     this.wan?.stop();
   }
   /** El panel (captura) solo admite pedir la captura de escritorio. */
-  isPanel(wc) { return !!wc && wc === this.panel?.webContents; }
+  /** webContents de la captura, o null si no hay o ya se destruyó (al cerrar, leerlo lanzaría un error). */
+  panelWc() { return this.panel && !this.panel.isDestroyed() ? this.panel.webContents : null; }
+  isPanel(wc) { return !!wc && wc === this.panelWc(); }
   /**
    * Nombre que ven los demás: el elegido en Ajustes o, si se deja vacío (instalado), el del usuario con la sesión
    * iniciada, que cambia con él.
@@ -215,12 +217,14 @@ class Core extends EventEmitter {
   }
   toPanel(c, d) { if (this.panel && !this.panel.isDestroyed()) this.panel.webContents.send(c, d); }
   setupPanelIpc() {
-    const fromPanel = (fn) => (e, ...a) => { if (e.sender === this.panel?.webContents) return fn(...a); };
+    const fromPanel = (fn) => (e, ...a) => { if (e.sender === this.panelWc()) return fn(...a); };
     const hostS = (sid) => this.server?.sessions.get(sid);
     ipcMain.on('panel:ready', fromPanel(() => { this.panelReady = true; this.panelBeat = Date.now(); this.pushSessions(); }));
     ipcMain.on('panel:beat', fromPanel(() => { this.panelBeat = Date.now(); }));
     ipcMain.on('panel:config', fromPanel((sid, c) => { const s = hostS(sid); if (s?.authorized) s.ch.send({ t: 'v-config', ...c }); }));
     ipcMain.on('panel:frame', fromPanel((sid, buf) => hostS(sid)?.sendFrame(Buffer.from(buf))));
+    ipcMain.on('panel:audio', fromPanel((sid, buf) => hostS(sid)?.sendAudio(Buffer.from(buf))));
+    ipcMain.on('panel:audio-config', fromPanel((sid, c) => { const s = hostS(sid); if (s?.authorized) s.ch.send({ t: 'a-config', sampleRate: c.sampleRate, channels: c.channels }); }));
     ipcMain.on('panel:error', fromPanel((sid, msg) => {
       this.note('captura', msg);
       const s = hostS(sid);
@@ -333,6 +337,10 @@ class Core extends EventEmitter {
     s.on('chat', (text) => this.emit('host-chat', { sid: s.sid, text }));
     s.on('power', (a) => this.power(s, a).catch((e) => { this.note('equipo ' + a, e); s.ch.send({ t: 'notice', text: 'El equipo remoto no pudo hacerlo (' + (e.message || e) + ').' }); }));
     s.on('privacy', (on) => this.setPrivacy(on ? s : null));
+    s.on('audio', (on) => {
+      const sc = this.screens.find((x) => !x.parts) || this.screens[0];
+      this.toPanel(on ? 'panel:audio-start' : 'panel:audio-stop', { sid: s.sid, sourceId: sc?.sourceId || sc?.parts?.[0]?.sourceId });
+    });
     s.on('rec', (on) => { this.cfg.audit(on ? 'rec_start' : 'rec_end', { peer: s.peer.id, name: s.peer.name }); this.pushSessions(); });
     s.on('file', (u) => {
       this.emit('host-file', { sid: s.sid, ...u });
@@ -598,6 +606,7 @@ class Core extends EventEmitter {
     });
     s.on('info', (m) => { if (m.t === 'perms') v.perms = m.perms; tell(m.t, { data: m }); });
     s.on('frame', (buf) => { if (live()) this.emit('frame', vid, buf); });
+    s.on('audio', (buf) => { if (live()) this.emit('audio', vid, buf); });
     s.on('clip', (text) => { v.clip = text; this.setClip(text); });
     s.on('chat', (text) => tell('chat', { text }));
     s.on('file', (u) => tell('file', { u }));

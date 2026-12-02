@@ -184,6 +184,46 @@ class Capture {
   }
 }
 
+/** Sonido del sistema (lo que suena en el equipo), en Opus. Uno por sesión que lo pida. */
+class AudioCapture {
+  constructor(sid, sourceId) { this.sid = sid; this.sourceId = sourceId; this.alive = true; this.run(); }
+  async run() {
+    try {
+      // Chromium solo da el sonido del sistema junto con una captura de pantalla: se pide pequeña y se para.
+      const s = this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { mandatory: { chromeMediaSource: 'desktop' } },
+        video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: this.sourceId, maxWidth: 160, maxHeight: 120, maxFrameRate: 1 } },
+      });
+      s.getVideoTracks().forEach((t) => t.stop());
+      const [track] = s.getAudioTracks();
+      if (!track || !this.alive) return this.stop();
+      const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
+      while (this.alive) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!this.enc) {
+          this.enc = new AudioEncoder({
+            output: (chunk) => { const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); api.send('panel:audio', this.sid, b); },
+            error: (e) => api.send('panel:error', this.sid, 'sonido: ' + e.message),
+          });
+          this.enc.configure({ codec: 'opus', sampleRate: value.sampleRate, numberOfChannels: value.numberOfChannels, bitrate: 96000 });
+          api.send('panel:audio-config', this.sid, { sampleRate: value.sampleRate, channels: value.numberOfChannels });
+        }
+        this.enc.encode(value);
+        value.close();
+      }
+    } catch (e) { if (this.alive) api.send('panel:error', this.sid, 'sonido: ' + e.message); }
+  }
+  stop() {
+    this.alive = false;
+    this.stream?.getTracks().forEach((t) => t.stop());
+    if (this.enc && this.enc.state !== 'closed') this.enc.close();
+  }
+}
+const audios = new Map();
+api.on('panel:audio-start', ({ sid, sourceId }) => { audios.get(sid)?.stop(); audios.set(sid, new AudioCapture(sid, sourceId)); });
+api.on('panel:audio-stop', ({ sid }) => { audios.get(sid)?.stop(); audios.delete(sid); });
+
 const caps = new Map();
 api.on('panel:start', (o) => {
   const old = caps.get(o.sid);
@@ -194,7 +234,7 @@ api.on('panel:start', (o) => {
 api.on('panel:extframe', ({ sid, w, h, buf }) => caps.get(sid)?.external(w, h, buf));
 api.on('panel:ack', ({ sid, seq }) => caps.get(sid)?.ack(seq));
 api.on('panel:key', ({ sid }) => caps.get(sid)?.key());
-api.on('panel:stop', ({ sid }) => { caps.get(sid)?.stop(); caps.delete(sid); });
+api.on('panel:stop', ({ sid }) => { caps.get(sid)?.stop(); caps.delete(sid); audios.get(sid)?.stop(); audios.delete(sid); });
 
 setInterval(() => api.send('panel:beat'), 2000);
 api.send('panel:ready');

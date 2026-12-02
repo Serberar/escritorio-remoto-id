@@ -42,10 +42,11 @@ class Wire extends EventEmitter {
       this.buf = this.buf.subarray(5 + len);
       if (type === 0) { let m; try { m = JSON.parse(body.toString('utf8')); } catch { return this.sock.destroy(); } this.emit('json', m); }
       else if (type === 1 && body.length >= 4) this.emit('frame', body.readUInt32BE(0), body.subarray(4));
+      else if (type === 2 && body.length >= 4) this.emit('audio', body.readUInt32BE(0), body.subarray(4));
     }
   }
   json(m) { this._write(0, Buffer.from(JSON.stringify(m))); }
-  frame(vid, buf) { const h = Buffer.alloc(4); h.writeUInt32BE(vid); this._write(1, Buffer.concat([h, buf])); }
+  frame(vid, buf, type = 1) { const h = Buffer.alloc(4); h.writeUInt32BE(vid); this._write(type, Buffer.concat([h, buf])); }
   _write(type, body) {
     if (this.sock.destroyed) return;
     const h = Buffer.alloc(5);
@@ -65,6 +66,7 @@ class Peer extends EventEmitter {
     this.next = 0;
     wire.on('json', (m) => this._json(m));
     wire.on('frame', (vid, buf) => this.emit('frame', vid, buf));
+    wire.on('audio', (vid, buf) => this.emit('audio', vid, buf));
     wire.on('close', () => {
       for (const p of this.pending.values()) p.reject(new Error('core_lost'));
       this.pending.clear();
@@ -105,6 +107,7 @@ class RpcServer extends EventEmitter {
     this.vids = new Set();
     for (const ev of CORE_EVENTS) core.on(ev, (...a) => this.client?.wire.json({ ev, a }));
     core.on('frame', (vid, buf) => { if (this.vids.has(vid)) this.client?.wire.frame(vid, buf); });
+    core.on('audio', (vid, buf) => { if (this.vids.has(vid)) this.client?.wire.frame(vid, buf, 2); });
     core.ui = { askFile: (vid, f) => (this.client && this.vids.has(vid) ? this.client.call('askFile', vid, f).catch(() => false) : false) };
   }
   listen() {
@@ -176,6 +179,7 @@ class RpcClient extends EventEmitter {
         });
         peer.on('event', (ev, a) => this.emit(ev, ...a));
         peer.on('frame', (vid, buf) => this.emit('frame', vid, buf));
+        peer.on('audio', (vid, buf) => this.emit('audio', vid, buf));
         peer.on('close', () => { if (this.peer === peer) { this.peer = null; this._link(false); this._retry(); } });
         this._link(true);
         this.emit('state');

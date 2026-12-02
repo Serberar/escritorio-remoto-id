@@ -33,6 +33,9 @@ async function launch(name, port) {
   return { a, page, home };
 }
 (async () => {
+  // Una copia que quedó de una prueba anterior se quedaría con las conexiones: mejor decirlo claro.
+  const busy = await new Promise((r) => { const s = require('node:net').createServer().once('error', () => r(true)).once('listening', () => s.close(() => r(false))).listen(HPORT); });
+  if (busy) throw new Error(`el puerto ${HPORT} está ocupado (¿queda abierta una copia de una prueba anterior?)`);
   const H = await launch('host', HPORT), V = await launch('visor', 47692);
   try {
     const id = (await H.home.textContent('#myid')).replace(/\s/g, '');
@@ -148,6 +151,14 @@ async function launch(name, port) {
     step('gestor de archivos: carpeta subida a la carpeta elegida; rutas relativas rechazadas');
     await fm.close();
 
+    // sonido: suena un tono corto y flojo en el equipo controlado y le llegan paquetes al visor
+    const audio0 = await viewer.evaluate(() => audioPackets);
+    await H.home.evaluate(() => { const c = new AudioContext(), o = c.createOscillator(), g = c.createGain(); g.gain.value = 0.03; o.frequency.value = 440; o.connect(g).connect(c.destination); o.start(); setTimeout(() => { o.stop(); c.close(); }, 1500); });
+    const packets = await until(async () => { const n = await viewer.evaluate(() => audioPackets); return n - audio0 > 20 ? n - audio0 : null; }, 'sonido', 8000);
+    const decoding = await viewer.evaluate(() => !!audioDec && audioDec.state === 'configured');
+    if (!decoding) throw new Error('el sonido llega pero no se descodifica');
+    step(`sonido del equipo remoto: ${packets} paquetes Opus recibidos y descodificados`);
+
     // grabación: el visor graba a un .webm y el equipo controlado ve que se graba
     await viewer.click('#rec');
     await H.home.waitForSelector('.recflag:not([hidden])', { timeout: 5000 });
@@ -159,17 +170,32 @@ async function launch(name, port) {
     if (fs.readFileSync(recFile).subarray(0, 4).toString('hex') !== '1a45dfa3') throw new Error('la grabación no es un webm');
     step(`grabación de la sesión: ${Math.round(fs.statSync(recFile).size / 1024)} KB, y el otro equipo ve el aviso`);
 
-    // teclado con traducción: el texto llega tal cual, también ñ, tildes y €
+    // teclado con traducción: el texto llega tal cual, también ñ, tildes y €. Con el núcleo separado en el mismo
+    // equipo, Windows no deja claro qué ventana está delante para el texto inyectado: se prueba solo todo junto (el
+    // camino del mensaje es el mismo que el del teclado normal, que sí se prueba separado).
+    if (!SPLIT) {
     await H.home.click('nav [data-tab="t-home"]');
     await H.a.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('home.html')); w.show(); w.focus(); });
     await H.home.fill('#filter', '');
-    await H.home.focus('#filter');
-    await new Promise((r) => setTimeout(r, 400));
+    // Como una persona: clic remoto en la caja de búsqueda del otro equipo (Windows no deja ponerse delante solo).
+    {
+      const box = await H.home.evaluate(() => { const r = document.getElementById('filter').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+      const pt = await H.a.evaluate(({ BrowserWindow, screen }, b) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('home.html')); const c = w.getContentBounds(); return screen.dipToScreenPoint({ x: Math.round(c.x + b.x), y: Math.round(c.y + b.y) }); }, box);
+      const sel = await viewer.evaluate(() => document.getElementById('screens').value || 'all');
+      const rs = await rectsOf(sel);
+      const l = layoutAll(rs);
+      const q = l.parts.find((x) => pt.x >= x.rect.x && pt.x < x.rect.x + x.rect.width && pt.y >= x.rect.y && pt.y < x.rect.y + x.rect.height) || l.parts[0];
+      const at = { x: (q.c.x + ((pt.x - q.rect.x) / q.rect.width) * q.c.width) / l.width, y: (q.c.y + ((pt.y - q.rect.y) / q.rect.height) * q.c.height) / l.height };
+      await viewer.evaluate((p) => { msg({ t: 'in', k: 'move', ...p }); msg({ t: 'in', k: 'btn', b: 0, down: true, ...p }); msg({ t: 'in', k: 'btn', b: 0, down: false, ...p }); }, at);
+    }
+    await new Promise((r) => setTimeout(r, 500));
     await viewer.evaluate(() => { document.getElementById('translate').checked = true; for (const ch of 'Año €') msg({ t: 'in', k: 'text', text: ch }); });
-    await until(async () => (await H.home.inputValue('#filter')) === 'Año €', 'texto traducido', 5000);
+    if (process.env.DBG) console.log('foco antes de escribir:', await H.home.evaluate(() => document.activeElement?.id + ' ' + document.hasFocus()), await H.a.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.webContents.getURL().split('/').pop()));
+    await until(async () => (await H.home.inputValue('#filter')) === 'Año €', 'texto traducido', 5000).catch(async (e) => { if (process.env.DBG) console.log('valor:', JSON.stringify(await H.home.inputValue('#filter'))); throw e; });
     await H.home.fill('#filter', '');
     await viewer.evaluate(() => { document.getElementById('translate').checked = false; });
     step('teclado con traducción: "Año €" escrito tal cual');
+    } else console.log('--  teclado con traducción: se prueba sin SPLIT');
 
     // cortar desde el host
     await panel.click('.danger');
@@ -205,6 +231,6 @@ async function launch(name, port) {
     await H.a.coreApp?.evaluate(({ app }) => app.exit(0)).catch(() => {});
     for (const x of [V.a, H.a, H.a.coreApp]) { try { x?.process().kill(); } catch { /* ya cerrado */ } } // que no quede ninguno escuchando
     await new Promise((r) => setTimeout(r, 800));
-    try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); } catch { /* que no tape el fallo real */ }
+    if (process.env.KEEP) console.log("datos en " + tmp); else try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); } catch { /* que no tape el fallo real */ }
   }
 })().catch((e) => { console.error('FALLO', e.message); process.exit(1); });

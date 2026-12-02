@@ -68,6 +68,49 @@ setInterval(() => {
   frames = bytes = 0;
 }, 1000);
 
+// ---------------------------------------------------------------- sonido
+let audioCtx = null, audioDec = null, audioNext = 0, soundOn = true, audioPackets = 0;
+function audioConfig(c) {
+  if (audioDec && audioDec.state !== 'closed') audioDec.close();
+  audioCtx ??= new AudioContext({ latencyHint: 'interactive' });
+  audioDec = new AudioDecoder({
+    output: (d) => {
+      try {
+        if (!soundOn) return;
+        const b = audioCtx.createBuffer(d.numberOfChannels, d.numberOfFrames, d.sampleRate);
+        for (let ch = 0; ch < d.numberOfChannels; ch++) {
+          const f = new Float32Array(d.numberOfFrames);
+          d.copyTo(f, { planeIndex: ch, format: 'f32-planar' });
+          b.copyToChannel(f, ch);
+        }
+        const src = audioCtx.createBufferSource();
+        src.buffer = b;
+        src.connect(audioCtx.destination);
+        // Un pequeño colchón (80 ms) para que no se corte; si se va retrasando, se vuelve a ajustar.
+        const now = audioCtx.currentTime;
+        if (audioNext < now + 0.02 || audioNext > now + 0.5) audioNext = now + 0.08;
+        src.start(audioNext);
+        audioNext += b.duration;
+      } finally { d.close(); }
+    },
+    error: () => { audioDec = null; },
+  });
+  audioDec.configure({ codec: 'opus', sampleRate: c.sampleRate, numberOfChannels: c.channels });
+}
+api.on('viewer:audio', (buf) => {
+  audioPackets++;
+  if (!audioDec || audioDec.state !== 'configured') return;
+  const u = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  try { audioDec.decode(new EncodedAudioChunk({ type: 'key', timestamp: audioPackets * 20000, data: u })); } catch { /* paquete suelto */ }
+});
+$('sound').onclick = () => {
+  soundOn = !soundOn;
+  $('sound').textContent = 'Sonido: ' + (soundOn ? 'sí' : 'no');
+  msg({ t: soundOn ? 'a-start' : 'a-stop' });
+  if (soundOn) audioCtx?.resume();
+  canvas.focus();
+};
+
 // ---------------------------------------------------------------- estados
 function overlay(text, { auth, again } = {}) {
   $('overlay').hidden = false;
@@ -103,6 +146,7 @@ const on = {
     const codecs = [];
     for (const codec of CODECS) if ((await VideoDecoder.isConfigSupported({ codec, optimizeForLatency: true }).catch(() => ({}))).supported) codecs.push(codec);
     msg({ t: 'v-start', codecs, quality: 'balanced' });
+    if (soundOn) msg({ t: 'a-start' });
     canvas.focus();
   },
   privacy: (e) => {
@@ -110,6 +154,7 @@ const on = {
     if (e.data.on && !e.data.blocked) toast('Pantalla negra activada. No se pudo bloquear el ratón y el teclado del otro equipo.');
   },
   notice: (e) => toast(e.data.text),
+  'a-config': (e) => audioConfig(e.data),
   saved: (e) => toast('Grabación guardada en ' + e.file),
   perms: (e) => { perms = e.data.perms; $('fileman').disabled = !perms.files; $('noctl').hidden = perms.control; $('file').disabled = !perms.files; },
   screens: (e) => {

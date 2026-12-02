@@ -3,7 +3,7 @@
 const net = require('node:net');
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
-const { SecureChannel, T_VIDEO } = require('./channel');
+const { SecureChannel, T_VIDEO, T_AUDIO } = require('./channel');
 const { FileTransfers } = require('./files');
 
 const MAX_TEXT = 200 * 1024;
@@ -89,6 +89,8 @@ class HostSession extends EventEmitter {
       case 'power': if (this.perms.control && typeof m.a === 'string') this.emit('power', m.a); return;
       case 'privacy': if (this.perms.control) this.emit('privacy', !!m.on); return;
       case 'rec': this.recording = !!m.on; this.emit('rec', this.recording); return;
+      // Sonido del equipo: lo pide el visor; se para al pedirlo o al cerrar.
+      case 'a-start': case 'a-stop': this.wantsAudio = m.t === 'a-start'; return this.emit('audio', this.wantsAudio);
       // Gestor de archivos: solo con permiso de archivos. Responde siempre con fs-r y el mismo rid.
       case 'fs-list': case 'fs-get': return this._fs(m);
       case 'v-start': case 'v-ack': case 'v-key': case 'v-quality': case 'v-screen': return this.emit('video', m);
@@ -171,6 +173,7 @@ class HostSession extends EventEmitter {
     } catch (e) { reply({ error: fsError(e) }); }
   }
   sendFrame(buf) { if (this.authorized) this.ch.sendBinary(T_VIDEO, buf); }
+  sendAudio(buf) { if (this.authorized && this.wantsAudio) this.ch.sendBinary(T_AUDIO, buf); }
   /** Pase para volver a entrar tras reiniciar (lo guarda el visor). */
   sendResume(token) { if (this.authorized) this.ch.send({ t: 'resume-token', token }); }
   end(reason = 'host_closed') {
@@ -297,7 +300,10 @@ class ViewerSession extends EventEmitter {
     channel.on('close', () => { for (const c of this.calls.values()) c({ error: 'Se cerró la conexión.' }); this.calls.clear(); });
     this.files.on('update', (u) => this.emit('file', u));
     channel.on('message', (m) => this._msg(m).catch(() => this.end()));
-    channel.on('binary', (type, buf) => { if (type === T_VIDEO && this.granted) this.emit('frame', buf); });
+    channel.on('binary', (type, buf) => {
+      if (!this.granted) return;
+      if (type === T_VIDEO) this.emit('frame', buf); else if (type === T_AUDIO) this.emit('audio', buf);
+    });
     channel.on('close', (r) => this.emit('close', this.endReason || r));
   }
   /**
@@ -368,7 +374,7 @@ class ViewerSession extends EventEmitter {
         if (this.granted && typeof m.text === 'string' && m.text.length <= MAX_TEXT) this.emit('clip', m.text);
         return;
       case 'chat': if (this.granted && typeof m.text === 'string') this.emit('chat', m.text.slice(0, 2000)); return;
-      case 'perms': case 'v-config': case 'screens': case 'cursor': case 'privacy': case 'notice': if (this.granted) this.emit('info', m); return;
+      case 'perms': case 'v-config': case 'screens': case 'cursor': case 'privacy': case 'notice': case 'a-config': if (this.granted) this.emit('info', m); return;
       case 'fs-r': { const c = this.calls.get(m.rid); if (c) { this.calls.delete(m.rid); c(m); } return; }
       case 'resume-token': if (this.granted && typeof m.token === 'string' && m.token.length <= 100) this.emit('resume-token', m.token); return;
     }

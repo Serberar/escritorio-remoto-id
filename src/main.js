@@ -103,7 +103,7 @@ function shutdown() {
 
 async function main() {
   // Permisos de las ventanas: la captura solo para el panel; pantalla completa y teclado solo para los visores.
-  const allowed = (wc, perm) => (perm === 'display-capture' && !!core?.isPanel(wc))
+  const allowed = (wc, perm) => ((perm === 'display-capture' || perm === 'media') && !!core?.isPanel(wc)) // pantalla y su sonido
     || ((perm === 'fullscreen' || perm === 'keyboardLock') && !!ui?.isViewer(wc));
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allowed(wc, perm)));
   session.defaultSession.setPermissionCheckHandler((wc, perm) => allowed(wc, perm));

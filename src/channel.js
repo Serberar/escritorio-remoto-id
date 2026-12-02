@@ -15,7 +15,7 @@ const MAGIC = Buffer.from('RD01');
 const HELLO = 4 + 32 + 32;
 const MAX_HANDSHAKE = 4096;
 const MAX_FRAME = 16 * 1024 * 1024;
-const T_JSON = 0, T_VIDEO = 1, T_FILE = 2;
+const T_JSON = 0, T_VIDEO = 1, T_FILE = 2, T_AUDIO = 3;
 
 const X_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
 const ED_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
@@ -210,4 +210,4 @@ function cleanName(s) {
   return String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').trim().slice(0, 64) || 'Equipo';
 }
 
-module.exports = { SecureChannel, clearCryptoErrors, createIdentity, loadIdentity, idFromPub, deriveNetKey, cleanName, T_JSON, T_VIDEO, T_FILE };
+module.exports = { SecureChannel, clearCryptoErrors, createIdentity, loadIdentity, idFromPub, deriveNetKey, cleanName, T_JSON, T_VIDEO, T_FILE, T_AUDIO };
