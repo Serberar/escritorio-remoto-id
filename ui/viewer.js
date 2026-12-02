@@ -169,12 +169,19 @@ function overlay(text, { auth, again } = {}) {
   $('auth').hidden = !auth;
   $('again').hidden = !again;
 }
-const DENIED = { bad_password: 'Contraseña incorrecta.', locked: 'Demasiados intentos. Espera 10 minutos.', busy: 'Ese equipo no admite más peticiones por ahora. Espera unos minutos.', approval_disabled: 'Este equipo solo admite contraseña.', password_disabled: 'Este equipo no tiene contraseña configurada.' };
+const DENIED = { bad_otp: 'Código incorrecto. Escribe el que muestra ahora la app.', not_allowed: 'Ese equipo solo admite conexiones de equipos autorizados.', bad_password: 'Contraseña incorrecta.', locked: 'Demasiados intentos. Espera 10 minutos.', busy: 'Ese equipo no admite más peticiones por ahora. Espera unos minutos.', approval_disabled: 'Este equipo solo admite contraseña.', password_disabled: 'Este equipo no tiene contraseña configurada.' };
 const on = {
   brand: (e) => { applyBrand(e.brand); applyTheme(e.theme); },
   theme: (e) => applyTheme(e.theme),
   status: (e) => overlay(e.text),
+  // Doble factor: tras la contraseña, el código de 6 cifras de la app de autenticación.
+  otp: () => {
+    otpMode = true;
+    overlay('Escribe el código de 6 cifras de la app de autenticación.', { auth: true });
+    $('pw').type = 'text'; $('pw').placeholder = 'Código de 6 cifras'; $('pw').value = ''; $('pw').focus();
+  },
   welcome: (e) => {
+    otpMode = false; $('pw').type = 'password'; $('pw').placeholder = 'Contraseña del equipo';
     const t = e.approval ? `Esperando a que ${e.name} acepte...` : e.password ? `Escribe la contraseña de ${e.name}.` : `${e.name} no admite conexiones ahora.`;
     overlay(t, { auth: e.password, again: !e.approval && !e.password });
     if (e.approval) api.send('viewer:ask');
@@ -233,7 +240,8 @@ const on = {
   },
 };
 api.on('viewer:event', (e) => on[e.k]?.(e));
-$('auth').onsubmit = (e) => { e.preventDefault(); if ($('pw').value) api.send('viewer:password', $('pw').value); };
+let otpMode = false;
+$('auth').onsubmit = (e) => { e.preventDefault(); if ($('pw').value) api.send(otpMode ? 'viewer:otp' : 'viewer:password', $('pw').value); };
 $('again').onclick = () => { $('again').hidden = true; api.send('viewer:reconnect'); };
 
 // ---------------------------------------------------------------- raton y teclado

@@ -3,6 +3,7 @@
 ; Todo programa externo se llama con ruta completa: el instalador corre como administrador y, sin ella, Windows
 ; ejecutaria antes un archivo con ese nombre colocado junto al instalador.
 !include "nsProcess.nsh"
+!include "FileFunc.nsh"
 
 !define SERVICE "EscritorioRemotoID"
 !define SERVICE_EXE "$INSTDIR\resources\servicio\EscritorioRemotoIDServicio.exe"
@@ -41,6 +42,16 @@
   CreateDirectory "$R2\${SERVICE}"
   nsExec::Exec '"$SYSDIR\icacls.exe" "$R2\${SERVICE}" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(RX)'
   Pop $R0
+
+  ; Instalación masiva: /PASSWORD=clave deja la contraseña de acceso sin supervisión para que el núcleo la aplique
+  ; al arrancar (y borre el archivo). La carpeta solo la leen SYSTEM y administradores.
+  ${GetOptions} $CMDLINE "/PASSWORD=" $R3
+  ${ifNot} ${Errors}
+  ${andIf} $R3 != ""
+    FileOpen $R4 "$R2\${SERVICE}\clave-inicial.txt" w
+    FileWrite $R4 $R3
+    FileClose $R4
+  ${endIf}
 
   ; Servicio: arranque automático, se reinicia solo si falla.
   nsExec::Exec '"$SYSDIR\sc.exe" delete ${SERVICE}'

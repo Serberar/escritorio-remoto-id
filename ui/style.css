@@ -8,6 +8,7 @@ html, body { height: 100%; margin: 0; }
 body { font: 15px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
 h1, h2, h3 { line-height: 1.2; margin: 0 0 8px; } h1 { font-size: 22px; } h2 { font-size: 17px; } h3 { font-size: 15px; margin-top: 14px; }
 p { margin: 0 0 10px; }
+textarea { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; background: var(--card); width: 100%; resize: vertical; font-variant-numeric: tabular-nums; }
 input, select, button { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; background: var(--card); }
 input:not([type=checkbox]) { width: 100%; }
 button { cursor: pointer; white-space: nowrap; }

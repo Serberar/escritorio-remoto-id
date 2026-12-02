@@ -25,6 +25,7 @@ const { Updater, sha256File } = require('./updater');
 const { layoutAll } = require('./layout');
 
 const ROOT = path.join(__dirname, '..');
+const ONLY_ADMIN = 'Solo un administrador de este equipo puede cambiar esto.';
 const VMSG = new Set(['in', 'v-start', 'v-ack', 'v-key', 'v-quality', 'v-screen', 'chat', 'power', 'privacy', 'rec', 'a-start', 'a-stop', 'ink', 'ink-clear']);
 
 /** Nombre que ven los demás si no se cambia: el usuario de Windows y, si no se puede leer, el nombre del PC. */
@@ -40,6 +41,8 @@ class Core extends EventEmitter {
    * @param {number} o.port, o.udp      puertos de la red local
    * @param {Function} o.downloadsDir   carpeta de archivos recibidos
    * @param {string} [o.agentExe]      agente del escritorio seguro (solo como SYSTEM)
+   * @param {Function} [o.canAdmin]     ¿el usuario de la sesión puede cambiar la seguridad? (instalado: administrador)
+   * @param {string} [o.initialPasswordFile] contraseña dejada por el instalador
    * @param {Function} [o.autoName]     nombre automático (instalado: usuario de la sesión o nombre del PC)
    * @param {Function} [o.asUser]       asUser(fn): fn con los permisos del usuario de la sesión (como SYSTEM)
    * @param {object} o.ui               peticiones a la interfaz: askFile(vid, f) -> Promise<bool>
@@ -70,7 +73,7 @@ class Core extends EventEmitter {
   // ---------------------------------------------------------------- arranque y cierre
   async start() {
     const cfg = this.cfg = new Config(app.getPath('userData'), safeStorage, {
-      settings: { name: this.autoName ? '' : defaultName(), theme: 'system', allowIncoming: true, internet: true, allowApproval: true, autostart: true, unattended: { control: true, clipboard: true, files: true } },
+      settings: { name: this.autoName ? '' : defaultName(), theme: 'system', allow: [], totp: false, allowIncoming: true, internet: true, allowApproval: true, autostart: true, unattended: { control: true, clipboard: true, files: true } },
     });
     // Sin cifrado disponible no se toca nada: se perderian la identidad y las claves.
     if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Windows no permite usar el cifrado de esta cuenta. Cierra sesión y vuelve a entrar.');
@@ -101,6 +104,7 @@ class Core extends EventEmitter {
     // Hasta la 0.2 habia una clave de empresa y los ID se calculaban de otra forma: los contactos ya no valen.
     if (cfg.getSecret('companyKey')) { await cfg.setSecret('companyKey', null); cfg.data.contacts = {}; cfg.save(); }
     this.checkSave();
+    if (this.initialPasswordFile) await this.applyInitialPassword();
     // Disco para el gestor de archivos, con los permisos del usuario de la sesión.
     const asUser = this.asUser || ((fn) => fn());
     this.fs = require('./fsops').makeFs(asUser, this.folders || (() => [
@@ -317,6 +321,9 @@ class Core extends EventEmitter {
       gate: this.gate, asks: this.askGate, injector: this.injector, downloadsDir: this.downloadsDir, asUser: this.asUser, screens: () => this.publicScreens(),
       audit: (e, d) => { this.cfg.audit(e, d); this.changed(); },
       resume: (peer, token) => this.useResume(peer, token),
+      allowedPeer: (id) => { const l = this.cfg.data.settings.allow; return !l?.length || l.includes(id); },
+      totp: () => this.cfg.data.settings.totp && !!this.cfg.getSecret('totp'),
+      checkTotp: (code) => this.checkTotp(code),
       fs: this.fs,
       caps: () => this.caps(),
       askApproval: (s) => {
@@ -573,6 +580,7 @@ class Core extends EventEmitter {
     const v = this.viewers.get(vid);
     if (!on && v?.session?.granted) v.session.send({ t: 'in', k: 'release' });
   }
+  async viewerOtp(vid, code) { this.viewers.get(vid)?.session?.otp(code); }
   async viewerAsk(vid) { this.viewers.get(vid)?.session?.ask(); }
   async viewerPassword(vid, pw) { this.viewers.get(vid)?.session?.password(String(pw).slice(0, 256)); }
   async viewerMsg(vid, m) { const s = this.viewers.get(vid)?.session; if (m && VMSG.has(m.t) && s?.granted) s.send(m); }
@@ -641,6 +649,7 @@ class Core extends EventEmitter {
       tell('welcome', hello);
     });
     s.on('granted', (m) => { v.perms = m.perms; this.cfg.audit('outgoing', { peer: s.peer.id, name: s.peer.name }); tell('granted', { perms: m.perms, screens: m.screens, caps: m.caps || {} }); });
+    s.on('otp', () => tell('otp'));
     s.on('denied', (r) => {
       if (r === 'resume_failed' && v.resuming) { const h = v.resuming; v.resuming = null; return tell('welcome', h); } // pase caducado: lo normal
       tell('denied', { reason: r });
@@ -675,11 +684,23 @@ class Core extends EventEmitter {
       sessions: this.sessionList(), brand: this.brand, version: app.getVersion(), update: u && { state: u.state, version: u.version }, id: this.identity.id, ips, port: this.livePort,
       problem: [...this.problems.values()].join(' ') || null, settings: cfg.data.settings, hasPassword: !!cfg.getSecret('password'), listening: !!this.server,
       internet: this.wan ? this.wan.state : 'off', peers: [...peers.values()].sort((a, b) => b.online - a.online || a.name.localeCompare(b.name)), audit: cfg.readAudit(60),
-      dataDir: app.getPath('userData'), mode: this.mode || 'alone', name: this.name(),
+      dataDir: app.getPath('userData'), mode: this.mode || 'alone', name: this.name(), canAdmin: this.isAdmin(),
     };
   }
-  async setPassword(pw) {
+  /** Instalación masiva: el instalador deja la contraseña en un archivo que solo leen SYSTEM y administradores. */
+  async applyInitialPassword() {
+    let pw;
+    try { pw = fs.readFileSync(this.initialPasswordFile, 'utf8').replace(/^\uFEFF/, '').trim(); } catch { return; }
+    fs.rmSync(this.initialPasswordFile, { force: true });
+    const err = await this.setPassword(pw, true);
+    if (err) this.problems.set('initial', 'La contraseña indicada al instalar no se aplicó: ' + err);
+    else this.cfg.audit('password_set', { msg: 'instalación' });
+  }
+  /** Ajustes de seguridad: instalado, solo un administrador del equipo (si no, cualquiera podría darse acceso). */
+  isAdmin() { return this.canAdmin ? !!this.canAdmin() : true; }
+  async setPassword(pw, force) {
     const cfg = this.cfg;
+    if (!force && !this.isAdmin()) return ONLY_ADMIN;
     if (!pw) { await cfg.setSecret('password', null); this.checkSave(); this.changed(); return cfg.saveError ? 'No se pudo guardar.' : null; }
     const weak = weakPassword(String(pw));
     if (weak) return weak;
@@ -689,17 +710,64 @@ class Core extends EventEmitter {
     return cfg.saveError ? 'No se pudo guardar en el disco.' : null;
   }
   async setSettings(s) {
-    const cfg = this.cfg, cur = cfg.data.settings;
-    cfg.data.settings = {
-      name: String(s.name ?? '').trim() || !this.autoName ? cleanName(s.name) : '', theme: cur.theme, allowIncoming: !!s.allowIncoming, internet: !!s.internet, allowApproval: !!s.allowApproval, autostart: !!s.autostart,
+    const cfg = this.cfg, cur = cfg.data.settings, admin = this.isAdmin();
+    // Sin ser administrador, solo cambian el nombre y "Iniciar con Windows"; lo de seguridad se queda como estaba.
+    const sec = admin ? {
+      allowIncoming: !!s.allowIncoming, internet: !!s.internet, allowApproval: !!s.allowApproval,
       unattended: { control: !!s.unattended?.control, clipboard: !!s.unattended?.clipboard, files: !!s.unattended?.files },
+      allow: [...new Set((Array.isArray(s.allow) ? s.allow : []).map((x) => String(x).replace(/\D/g, '')).filter((x) => /^\d{9}$/.test(x)))].slice(0, 500),
+    } : { allowIncoming: cur.allowIncoming, internet: cur.internet, allowApproval: cur.allowApproval, unattended: cur.unattended, allow: cur.allow };
+    cfg.data.settings = {
+      ...cur, name: String(s.name ?? '').trim() || !this.autoName ? cleanName(s.name) : '', autostart: !!s.autostart, ...sec,
     };
     cfg.save();
     this.checkSave();
     const n = cfg.data.settings;
     if (cur.name !== n.name || cur.internet !== n.internet || cur.allowIncoming !== n.allowIncoming) await this.startNetwork(); else this.changed();
+    return admin ? null : 'Guardado el nombre. Lo demás solo lo puede cambiar un administrador de este equipo.';
+  }
+  // ---------------------------------------------------------------- doble factor
+  /** Paso 1: secreto nuevo para la app de autenticación (aún sin activar). */
+  async totpSetup() {
+    if (!this.isAdmin()) return { error: ONLY_ADMIN };
+    const t = require('./totp');
+    this.totpDraft = t.newSecret();
+    return { secret: this.totpDraft.replace(/(.{4})/g, '$1 ').trim(), uri: t.uri(this.totpDraft, this.name(), this.brand.appName) };
+  }
+  /** Paso 2: con el primer código bueno queda activado. */
+  async totpConfirm(code) {
+    if (!this.isAdmin()) return ONLY_ADMIN;
+    const t = require('./totp');
+    if (!this.totpDraft) return 'Empieza de nuevo.';
+    const n = t.verify(this.totpDraft, code);
+    if (n === null) return 'Ese código no es correcto. Comprueba la hora del equipo y del móvil.';
+    await this.cfg.setSecret('totp', JSON.stringify({ secret: this.totpDraft, last: n }));
+    this.totpDraft = null;
+    this.cfg.data.settings.totp = true;
+    this.cfg.save();
+    this.cfg.audit('totp_on', {});
+    this.changed();
     return null;
   }
+  async totpDisable() {
+    if (!this.isAdmin()) return ONLY_ADMIN;
+    await this.cfg.setSecret('totp', null);
+    this.cfg.data.settings.totp = false;
+    this.cfg.save();
+    this.cfg.audit('totp_off', {});
+    this.changed();
+    return null;
+  }
+  checkTotp(code) {
+    const raw = this.cfg.getSecret('totp');
+    if (!raw) return false;
+    const st = JSON.parse(raw), n = require('./totp').verify(st.secret, code, st.last);
+    if (n === null) return false;
+    this.cfg.setSecret('totp', JSON.stringify({ ...st, last: n })).catch(() => {}); // cada código vale una vez
+    return true;
+  }
+  /** Registro completo, para exportarlo. */
+  async auditAll() { return this.cfg.readAudit(100000); }
   /** Tema de las ventanas: el de Windows, claro u oscuro. */
   async setTheme(t) {
     if (!['system', 'light', 'dark'].includes(t)) return;

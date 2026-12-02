@@ -73,6 +73,12 @@ class HostSession extends EventEmitter {
   start() {
     if (this.ch.closed) return;
     this.ch.start();
+    // Lista de equipos autorizados: si la hay y este no está, ni siquiera puede pedir acceso.
+    if (this.deps.allowedPeer && !this.deps.allowedPeer(this.peer.id)) {
+      this.deps.audit('not_allowed', { peer: this.peer.id, name: this.peer.name, ip: this.remoteAddress });
+      this.ch.send({ t: 'denied', reason: 'not_allowed' });
+      return this.end('not_allowed');
+    }
     this.ch.send({ t: 'welcome', password: !!this.deps.password(), approval: this.deps.allowApproval() });
   }
 
@@ -138,8 +144,23 @@ class HostSession extends EventEmitter {
         deps.audit('bad_password', { peer: peer.id, name: peer.name, ip: this.remoteAddress });
         return ch.send({ t: 'denied', reason: 'bad_password' });
       }
+      const hostProof = proof(key, 'host', nonce, ch.binding).toString('base64');
+      // Doble factor: además de la contraseña, el código de 6 cifras de la app de autenticación.
+      if (deps.totp?.()) { this.otpPending = hostProof; return ch.send({ t: 'otp-required' }); }
       deps.gate.ok(peer.id);
-      return this._grant(deps.unattendedPerms(), 'password', proof(key, 'host', nonce, ch.binding).toString('base64'));
+      return this._grant(deps.unattendedPerms(), 'password', hostProof);
+    }
+    if (m.t === 'otp' && this.otpPending) {
+      if (!deps.gate.allowed(peer.id)) return ch.send({ t: 'denied', reason: 'locked' });
+      if (!deps.checkTotp(String(m.code ?? ''))) {
+        deps.gate.fail(peer.id);
+        deps.audit('bad_otp', { peer: peer.id, name: peer.name, ip: this.remoteAddress });
+        return ch.send({ t: 'denied', reason: 'bad_otp' });
+      }
+      const hostProof = this.otpPending;
+      this.otpPending = null;
+      deps.gate.ok(peer.id);
+      return this._grant(deps.unattendedPerms(), 'password+otp', hostProof);
     }
   }
 
@@ -338,6 +359,7 @@ class ViewerSession extends EventEmitter {
   }
   ask() { this.ch.send({ t: 'ask' }); }
   resume(token) { this.ch.send({ t: 'resume', token }); }
+  otp(code) { this.ch.send({ t: 'otp', code: String(code).slice(0, 12) }); }
   /** Pregunta con respuesta (fs-r). Sin respuesta en 30 s, error. */
   request(m) {
     const rid = this.nextRid++;
@@ -371,6 +393,7 @@ class ViewerSession extends EventEmitter {
         return this.emit('granted', m);
       }
       case 'denied': return this.emit('denied', m.reason);
+      case 'otp-required': return this.emit('otp');
       case 'end': this.endReason = String(m.reason || 'closed').slice(0, 40); return this.ch.destroy('remote_end');
       case 'clip':
         if (this.granted && typeof m.text === 'string' && m.text.length <= MAX_TEXT) this.emit('clip', m.text);

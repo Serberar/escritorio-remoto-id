@@ -22,6 +22,7 @@
       <p id="nopeers" class="muted">Todavía no hay equipos. Los de tu red aparecen aquí solos. A uno de otra oficina o de casa, conéctate escribiendo su ID.</p>
     </section>
     <section class="tab" id="t-set" hidden>
+      <p id="notadmin" class="note" hidden>Los ajustes de seguridad (quién puede conectarse, contraseña, doble factor, permisos) solo los puede cambiar un administrador de este equipo.</p>
       <form id="setform" class="card"><h2>Este equipo</h2>
         <label>Nombre<input id="s-name" maxlength="64"></label>
         <label>Tema<select id="s-theme"><option value="system">Según Windows</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></label>
@@ -29,6 +30,8 @@
         <label class="chk"><input type="checkbox" id="s-internet"> Conexión por internet: usar el ID desde cualquier red</label>
         <label class="chk"><input type="checkbox" id="s-allowApproval"> Preguntar en pantalla cuando alguien se conecte sin contraseña</label>
         <label class="chk"><input type="checkbox" id="s-autostart"> Iniciar con Windows</label>
+        <h3>Quién puede conectarse</h3>
+        <label>Solo estos equipos (un ID por línea; vacío: cualquiera que sepa el ID, con aceptación o contraseña)<textarea id="s-allow" rows="3" spellcheck="false" placeholder="123 456 789"></textarea></label>
         <h3>Permisos al entrar con contraseña</h3>
         <label class="chk"><input type="checkbox" id="u-control"> Ratón y teclado</label>
         <label class="chk"><input type="checkbox" id="u-clipboard"> Portapapeles</label>
@@ -40,9 +43,19 @@
         <label>Repetir<input type="password" id="pw2" autocomplete="new-password"></label>
         <p id="pwerr" role="status"></p>
         <div class="row"><button class="primary">Guardar contraseña</button><button type="button" id="delpw">Quitar contraseña</button></div>
+        <h3>Doble factor</h3>
+        <p id="totpstate" class="muted"></p>
+        <div id="totpsetup" hidden>
+          <p>En tu app de autenticación (Google Authenticator, Microsoft Authenticator...) añade una cuenta con esta clave:</p>
+          <p><code id="totpsecret" class="id" style="font-size:18px"></code></p>
+          <label>Escribe el código de 6 cifras que muestra la app<input id="totpcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+          <div class="row"><button type="button" class="primary" id="totpok">Activar</button><button type="button" id="totpcancel">Cancelar</button></div>
+        </div>
+        <div class="row"><button type="button" id="totpon">Activar doble factor</button><button type="button" id="totpoff" hidden>Quitar doble factor</button></div>
+        <p id="totperr" role="status"></p>
       </form>
     </section>
-    <section class="tab" id="t-log" hidden><div class="head"><h2>Registro de este equipo</h2><button id="openlog">Abrir carpeta de registros</button></div><div class="tw"><table><thead><tr><th>Fecha</th><th>Evento</th><th>Detalle</th></tr></thead><tbody id="audit"></tbody></table></div></section>
+    <section class="tab" id="t-log" hidden><div class="head"><h2>Registro de este equipo</h2><div class="row"><button id="export">Exportar CSV</button><button id="openlog">Abrir carpeta de registros</button></div></div><div class="tw"><table><thead><tr><th>Fecha</th><th>Evento</th><th>Detalle</th></tr></thead><tbody id="audit"></tbody></table></div></section>
   </main>
   <footer class="foot"><span id="ver"></span> · <span id="by"></span></footer>
 </div>

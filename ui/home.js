@@ -6,7 +6,7 @@ let st = null, loaded = false, drawn = '';
 
 const EVENTS = {
   session_start: 'Conexión recibida', session_end: 'Conexión terminada', rejected: 'Conexión rechazada', bad_password: 'Contraseña incorrecta',
-  handshake_failed: 'Conexión no completada', config_recovered: 'Configuración recuperada', secret_lost: 'Claves que Windows no pudo abrir', panel_lost: 'Sesión cortada: falló la captura de pantalla', outgoing: 'Te conectaste a', file_in: 'Archivo recibido', file_out: 'Archivo enviado', rec_start: 'Empezó a grabar la sesión', rec_end: 'Dejó de grabar la sesión', power: 'Orden al equipo',
+  handshake_failed: 'Conexión no completada', config_recovered: 'Configuración recuperada', secret_lost: 'Claves que Windows no pudo abrir', panel_lost: 'Sesión cortada: falló la captura de pantalla', outgoing: 'Te conectaste a', file_in: 'Archivo recibido', file_out: 'Archivo enviado', not_allowed: 'Rechazado: equipo no autorizado', bad_otp: 'Código de doble factor incorrecto', totp_on: 'Doble factor activado', totp_off: 'Doble factor quitado', password_set: 'Contraseña puesta', rec_start: 'Empezó a grabar la sesión', rec_end: 'Dejó de grabar la sesión', power: 'Orden al equipo',
 };
 function detail(a) {
   return [a.name && a.event.startsWith('file') ? a.name : a.name && `${a.name} (${fmt(a.peer || '')})`, a.ip?.replace('::ffff:', ''), a.internet && 'por internet',
@@ -103,6 +103,13 @@ function render(s) {
   drawn = sig;
   $('nopeers').hidden = !!list.length;
   $('audit').replaceChildren(...s.audit.map((a) => el('tr', {}, el('td', { textContent: new Date(a.at).toLocaleString('es') }), el('td', { textContent: EVENTS[a.event] || a.event }), el('td', { textContent: detail(a) }))));
+  // Seguridad: sin ser administrador (instalado), se ve pero no se cambia.
+  $('notadmin').hidden = s.canAdmin !== false;
+  for (const id of ['s-allowIncoming', 's-internet', 's-allowApproval', 'u-control', 'u-clipboard', 'u-files', 's-allow', 'pw1', 'pw2', 'totpon', 'totpoff']) $(id).disabled = s.canAdmin === false;
+  for (const b of document.querySelectorAll('#pwform .row button')) b.disabled = s.canAdmin === false;
+  $('totpstate').textContent = s.settings.totp ? 'Activado: para entrar con la contraseña hace falta además el código de la app.' : 'Sin activar. Con él, la contraseña sola no basta para entrar.';
+  $('totpon').hidden = !!s.settings.totp || !$('totpsetup').hidden;
+  $('totpoff').hidden = !s.settings.totp;
   $('haspw').textContent = s.hasPassword ? 'Hay una contraseña configurada.' : 'Sin contraseña: solo se entra si alguien acepta en pantalla.';
   $('delpw').hidden = !s.hasPassword;
   $('ver').textContent = `${s.brand.appName} ${s.version} · puerto ${s.port}` + (UPDATE[s.update?.state] ? ' · ' + UPDATE[s.update.state](s.update.version) : '');
@@ -110,6 +117,7 @@ function render(s) {
   if (!loaded) {
     loaded = true;
     $('s-name').value = s.settings.name;
+    $('s-allow').value = (s.settings.allow || []).map(fmt).join('\n');
     $('s-name').placeholder = s.mode === 'service' ? 'Automático: ' + s.name : '';
     $('s-theme').value = s.settings.theme || 'system';
     for (const k of ['allowIncoming', 'internet', 'allowApproval', 'autostart']) $('s-' + k).checked = s.settings[k];
@@ -131,14 +139,29 @@ $('pwform').onsubmit = async (e) => {
   $('pwerr').textContent = err || 'Contraseña guardada.';
   if (!err) $('pw1').value = $('pw2').value = '';
 };
+$('totpon').onclick = async () => {
+  const r = await api.invoke('home:totp-setup');
+  if (r.error) { $('totperr').textContent = r.error; return; }
+  $('totpsecret').textContent = r.secret;
+  $('totpsetup').hidden = false; $('totpon').hidden = true; $('totperr').textContent = '';
+  $('totpcode').value = ''; $('totpcode').focus();
+};
+$('totpcancel').onclick = () => { $('totpsetup').hidden = true; $('totpon').hidden = false; };
+$('totpok').onclick = async () => {
+  const err = await api.invoke('home:totp-confirm', $('totpcode').value);
+  $('totperr').textContent = err || 'Doble factor activado.';
+  if (!err) { $('totpsetup').hidden = true; $('totpsecret').textContent = ''; }
+};
+$('totpoff').onclick = async () => { $('totperr').textContent = (await api.invoke('home:totp-disable')) || 'Doble factor quitado.'; };
+$('export').onclick = () => api.invoke('home:export');
 $('delpw').onclick = () => api.invoke('home:password', null);
 $('folder').onclick = () => api.invoke('home:folder');
 $('openlog').onclick = () => api.invoke('home:log');
 $('setform').onsubmit = async (e) => {
   e.preventDefault();
   const g = (id) => $(id).checked;
-  await api.invoke('home:settings', { name: $('s-name').value, allowIncoming: g('s-allowIncoming'), internet: g('s-internet'), allowApproval: g('s-allowApproval'), autostart: g('s-autostart'), unattended: { control: g('u-control'), clipboard: g('u-clipboard'), files: g('u-files') } });
-  $('setok').textContent = 'Guardado.';
+  const msg = await api.invoke('home:settings', { allow: $('s-allow').value.split(/[\n,;]+/), name: $('s-name').value, allowIncoming: g('s-allowIncoming'), internet: g('s-internet'), allowApproval: g('s-allowApproval'), autostart: g('s-autostart'), unattended: { control: g('u-control'), clipboard: g('u-clipboard'), files: g('u-files') } });
+  $('setok').textContent = msg || 'Guardado.';
   setTimeout(() => { $('setok').textContent = ''; }, 2500);
 };
 $('s-theme').onchange = () => { applyTheme($('s-theme').value); api.invoke('home:theme', $('s-theme').value); }; // se aplica al momento, sin Guardar

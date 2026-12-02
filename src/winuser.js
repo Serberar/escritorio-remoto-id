@@ -80,6 +80,44 @@ function userToken(sid = sessionId()) {
   return tok[0];
 }
 
+/**
+ * ¿El dueño de este token es administrador del equipo? Con el UAC, un administrador tiene un token "limitado"
+ * (tipo 3) o "elevado" (tipo 2); un token sin dividir (tipo 1) es de un usuario normal, salvo que tenga el grupo
+ * Administradores activo (UAC desactivado o la cuenta Administrador integrada).
+ */
+function tokenIsAdmin(tok) {
+  const a = load(), koffi = require('koffi');
+  const t = Buffer.alloc(4), len = [0];
+  if (!a.GetTokenInformation(tok, 18 /* TokenElevationType */, t, 4, len)) return false;
+  const type = t.readUInt32LE(0);
+  if (type === 2 || type === 3) return true;
+  const buf = Buffer.alloc(16384);
+  if (!a.GetTokenInformation(tok, 2 /* TokenGroups */, buf, buf.length, len)) return false;
+  const n = buf.readUInt32LE(0);
+  for (let i = 0; i < n && 8 + i * 16 + 16 <= buf.length; i++) {
+    const attrs = buf.readUInt32LE(8 + i * 16 + 8);
+    if (!(attrs & 0x4)) continue; // SE_GROUP_ENABLED
+    const str = [null];
+    if (!a.ConvertSidToStringSidW(koffi.decode(buf.subarray(8 + i * 16), 'void *'), str)) continue;
+    const sid = a.decodeW(str[0]);
+    a.LocalFree(str[0]);
+    if (sid === 'S-1-5-32-544') return true;
+  }
+  return false;
+}
+/** ¿El usuario con la sesión iniciada es administrador? (solo como SYSTEM) */
+function userIsAdmin() {
+  const tok = userToken();
+  if (!tok) return false;
+  try { return tokenIsAdmin(tok); } finally { load().CloseHandle(tok); }
+}
+/** ¿Este proceso es de un administrador? (para pruebas y para el modo sin servicio) */
+function selfIsAdmin() {
+  const a = load(), tok = [null];
+  if (!a.OpenProcessToken(a.GetCurrentProcess(), 0x8, tok)) return false;
+  try { return tokenIsAdmin(tok[0]); } finally { a.CloseHandle(tok[0]); }
+}
+
 /** Ejecuta fn (síncrona) como el usuario de la sesión. Sin usuario con la sesión iniciada, lanza 'no_user'. */
 function asUser(fn) {
   const a = load(), tok = userToken();
@@ -108,4 +146,4 @@ function userFolder(which) {
 }
 const userDownloads = () => userFolder('downloads');
 
-module.exports = { sessionId, isSystem, sessionUser, userToken, asUser, userDownloads, userFolder };
+module.exports = { sessionId, isSystem, sessionUser, userToken, asUser, userDownloads, userFolder, userIsAdmin, selfIsAdmin };

@@ -23,6 +23,7 @@ const REASONS = {
   wan_timeout: 'El equipo no responde por internet.', wan_failed: 'No se pudo conectar por internet.', bad_target: 'Escribe un ID de 9 cifras o una dirección IP.',
   restarting: 'El equipo remoto se está reiniciando. Se volverá a conectar solo en cuanto arranque (hasta 5 minutos).',
   resuming: 'Volviendo a entrar...', shutting_down: 'El equipo remoto se ha apagado.',
+  not_allowed: 'Ese equipo solo admite conexiones de equipos autorizados, y este no lo es.',
   self: 'Ese es este mismo equipo.', handshake_timeout: 'El otro equipo no completó la conexión segura.', core_lost: 'Se perdió el contacto con el servicio del programa. Vuelve a intentarlo en unos segundos.',
 };
 const explain = (r) => REASONS[r] || 'Conexión terminada (' + r + ').';
@@ -208,6 +209,19 @@ class UI {
     }));
     ipcMain.handle('home:theme', fromHome((t) => { if (['system', 'light', 'dark'].includes(t)) nativeTheme.themeSource = t; return core.setTheme(t); }));
     ipcMain.handle('home:wake', fromHome((id) => core.wake(String(id))));
+    ipcMain.handle('home:totp-setup', fromHome(() => core.totpSetup()));
+    ipcMain.handle('home:totp-confirm', fromHome((c) => core.totpConfirm(String(c ?? ''))));
+    ipcMain.handle('home:totp-disable', fromHome(() => core.totpDisable()));
+    // Registro a CSV (punto y coma, como lo abre Excel en español), escrito como el usuario.
+    ipcMain.handle('home:export', fromHome(async () => {
+      const r = await dialog.showSaveDialog(this.home, { defaultPath: path.join(app.getPath('documents'), 'registro-' + new Date().toISOString().slice(0, 10) + '.csv'), filters: [{ name: 'CSV', extensions: ['csv'] }] });
+      if (r.canceled || !r.filePath) return;
+      const rows = await core.auditAll();
+      const cell = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+      const cols = ['at', 'event', 'peer', 'name', 'ip', 'internet', 'method', 'seconds', 'msg'];
+      fs.writeFileSync(r.filePath, '\uFEFF' + [cols.join(';'), ...rows.map((x) => cols.map((c) => cell(c === 'at' ? new Date(x.at).toLocaleString('es') : x[c])).join(';'))].join('\r\n'));
+      shell.showItemInFolder(r.filePath);
+    }));
     ipcMain.handle('home:alias', fromHome((id, alias) => core.setAlias(id, alias)));
     ipcMain.handle('home:forget', fromHome((id) => core.forget(id)));
     ipcMain.handle('home:folder', fromHome(() => this.openDownloads()));
@@ -236,6 +250,7 @@ class UI {
     ipcMain.on('viewer:ready', fromViewer((v) => { v.win.webContents.send('viewer:event', { k: 'brand', brand: this.brand, theme: this.last?.settings?.theme }); quiet(core.viewerConnect(v.vid)); }));
     ipcMain.on('viewer:reconnect', fromViewer((v) => quiet(core.viewerConnect(v.vid))));
     ipcMain.on('viewer:ask', fromViewer((v) => quiet(core.viewerAsk(v.vid))));
+    ipcMain.on('viewer:otp', fromViewer((v, code) => quiet(core.viewerOtp(v.vid, String(code)))));
     ipcMain.on('viewer:password', fromViewer((v, pw) => quiet(core.viewerPassword(v.vid, String(pw)))));
     ipcMain.on('viewer:msg', fromViewer((v, m) => quiet(core.viewerMsg(v.vid, m))));
     // Grabación: un archivo por grabación en Descargas\<programa>\Grabaciones, escrito como el usuario.
