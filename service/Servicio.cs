@@ -36,6 +36,14 @@ class Servicio : ServiceBase {
   public Servicio() { ServiceName = NAME; CanStop = true; CanShutdown = true; }
   protected override void OnStart(string[] args) {
     Log("arranca, programa " + app);
+    // Arranque en modo seguro pedido desde una sesión: se quita la marca para que el próximo reinicio sea normal.
+    if (GetSystemMetrics(67 /* SM_CLEANBOOT */) != 0) {
+      try {
+        var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "bcdedit.exe"), "/deletevalue {current} safeboot") { UseShellExecute = false, CreateNoWindow = true });
+        p.WaitForExit(10000);
+        Log("modo seguro: el próximo arranque será normal");
+      } catch (Exception e) { Log("bcdedit: " + e.Message); }
+    }
     loop = new Thread(Loop) { IsBackground = true, Name = "vigilante" };
     loop.Start();
     new Thread(SasLoop) { IsBackground = true, Name = "sas" }.Start();
@@ -192,6 +200,7 @@ class Servicio : ServiceBase {
   struct STARTUPINFO { public int cb; public string lpReserved, lpDesktop, lpTitle; public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags; public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError; }
   [StructLayout(LayoutKind.Sequential)]
   struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
   [DllImport("kernel32.dll")] static extern uint WTSGetActiveConsoleSessionId();
   [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);

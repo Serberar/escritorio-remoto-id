@@ -21,6 +21,8 @@ const REASONS = {
   wan_blocked: 'El equipo está en línea, pero las dos redes no dejan abrir la conexión directa. Prueba desde otra red o con una VPN.',
   wan_unreachable: 'Este equipo no puede usar la conexión por internet: no hay internet o la red bloquea UDP.',
   wan_timeout: 'El equipo no responde por internet.', wan_failed: 'No se pudo conectar por internet.', bad_target: 'Escribe un ID de 9 cifras o una dirección IP.',
+  restarting: 'El equipo remoto se está reiniciando. Se volverá a conectar solo en cuanto arranque (hasta 5 minutos).',
+  resuming: 'Volviendo a entrar...', shutting_down: 'El equipo remoto se ha apagado.',
   self: 'Ese es este mismo equipo.', handshake_timeout: 'El otro equipo no completó la conexión segura.', core_lost: 'Se perdió el contacto con el servicio del programa. Vuelve a intentarlo en unos segundos.',
 };
 const explain = (r) => REASONS[r] || 'Conexión terminada (' + r + ').';
@@ -186,6 +188,7 @@ class UI {
       return r;
     }));
     ipcMain.handle('home:theme', fromHome((t) => { if (['system', 'light', 'dark'].includes(t)) nativeTheme.themeSource = t; return core.setTheme(t); }));
+    ipcMain.handle('home:wake', fromHome((id) => core.wake(String(id))));
     ipcMain.handle('home:alias', fromHome((id, alias) => core.setAlias(id, alias)));
     ipcMain.handle('home:forget', fromHome((id) => core.forget(id)));
     ipcMain.handle('home:folder', fromHome(() => this.openDownloads()));

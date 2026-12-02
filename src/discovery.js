@@ -37,6 +37,25 @@ function open(key, buf) {
   return b;
 }
 
+const MAC = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
+/** MAC de las tarjetas de red físicas (sin las virtuales), para poder encender el equipo con Wake-on-LAN. */
+function macs() {
+  const out = new Set();
+  for (const [n, list] of Object.entries(os.networkInterfaces())) {
+    if (/vEthernet|Hyper-V|WSL|VirtualBox|VMware|Docker|Tailscale|ZeroTier|Hamachi|Radmin|Npcap|Loopback|Bluetooth/i.test(n)) continue;
+    for (const i of list || []) if (!i.internal && MAC.test(i.mac) && i.mac !== '00:00:00:00:00:00') out.add(i.mac);
+  }
+  return [...out].slice(0, 4);
+}
+/** Paquete mágico de Wake-on-LAN a todas las redes locales. */
+function wake(macList, sock) {
+  for (const mac of macList.filter((m) => MAC.test(m))) {
+    const b = Buffer.from(mac.replace(/:/g, ''), 'hex');
+    const pkt = Buffer.concat([Buffer.alloc(6, 0xff), ...Array(16).fill(b)]);
+    for (const addr of broadcasts()) for (const port of [9, 7]) { try { sock.send(pkt, port, addr, () => {}); } catch { /* sin red */ } }
+  }
+}
+
 class Discovery extends EventEmitter {
   constructor({ netKey, id, name, port, udpPort, silent = false }) {
     super();
@@ -68,7 +87,7 @@ class Discovery extends EventEmitter {
     const prev = this.peers.get(b.id), now = Date.now();
     if (prev && b.at < prev.at) return; // anuncio repetido o fuera de orden
     if (b.bye) { if (this.peers.delete(b.id)) this.emit('change'); return; }
-    const p = { id: b.id, name: cleanName(b.name), host: r.address, port, at: b.at, skew: b.skew, seen: now, hostSeen: now };
+    const p = { id: b.id, name: cleanName(b.name), host: r.address, port, at: b.at, skew: b.skew, seen: now, hostSeen: now, macs: Array.isArray(b.macs) ? b.macs.filter((m) => typeof m === 'string' && MAC.test(m)).slice(0, 4) : [] };
     if (prev && prev.host !== r.address && now - prev.hostSeen < STICKY) {
       // Equipo con varias redes: se mantiene la direccion que ya funcionaba.
       p.host = prev.host;
@@ -80,9 +99,11 @@ class Discovery extends EventEmitter {
   }
   announce(bye) {
     if (!this.sock || this.silent) return; // quien no acepta conexiones no se anuncia
-    const msg = seal(this.netKey, { id: this.id, name: this.name, port: this.port, at: Date.now(), bye });
+    const msg = seal(this.netKey, { id: this.id, name: this.name, port: this.port, at: Date.now(), macs: macs(), bye });
     for (const addr of broadcasts()) { try { this.sock.send(msg, this.udpPort, addr, () => {}); } catch { /* socket cerrandose */ } }
   }
+  /** Enciende equipos de esta red local por su MAC. */
+  wake(macList) { if (this.sock) wake(macList, this.sock); }
   stop() {
     clearInterval(this.timer);
     const s = this.sock;
@@ -92,4 +113,4 @@ class Discovery extends EventEmitter {
     setTimeout(() => { try { s.close(); } catch { /* ya cerrado */ } }, 100);
   }
 }
-module.exports = { Discovery, seal, open, broadcasts };
+module.exports = { Discovery, seal, open, broadcasts, macs };

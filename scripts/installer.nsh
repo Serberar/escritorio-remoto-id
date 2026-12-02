@@ -51,6 +51,8 @@
   Pop $R0
   nsExec::Exec '"$SYSDIR\sc.exe" failure ${SERVICE} reset= 86400 actions= restart/5000/restart/10000/restart/30000'
   Pop $R0
+  ; También en modo seguro con red, para poder reiniciar en él desde una sesión y seguir conectado.
+  WriteRegStr HKLM "SYSTEM\CurrentControlSet\Control\SafeBoot\Network\${SERVICE}" "" "Service"
 
   ; Firewall: solo este programa, sus dos puertos y redes privadas o de dominio.
   nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${PRODUCT_NAME}"'
@@ -69,6 +71,7 @@
   nsExec::Exec '"$SYSDIR\sc.exe" delete ${SERVICE}'
   Pop $R0
   ${ifNot} ${isUpdated}
+    DeleteRegKey HKLM "SYSTEM\CurrentControlSet\Control\SafeBoot\Network\${SERVICE}"
     nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${PRODUCT_NAME}"'
     Pop $R0
     ; La configuración del núcleo (ID del equipo, contraseña) se conserva por si se vuelve a instalar.

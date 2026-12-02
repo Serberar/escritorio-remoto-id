@@ -85,6 +85,9 @@ class HostSession extends EventEmitter {
         if (this.perms.clipboard && typeof m.text === 'string' && m.text.length <= MAX_TEXT) this.emit('clip', m.text);
         return;
       case 'chat': if (typeof m.text === 'string') this.emit('chat', m.text.slice(0, 2000)); return;
+      // Control del equipo (bloquear, reiniciar...) y modo privacidad: solo con permiso de ratón y teclado.
+      case 'power': if (this.perms.control && typeof m.a === 'string') this.emit('power', m.a); return;
+      case 'privacy': if (this.perms.control) this.emit('privacy', !!m.on); return;
       case 'v-start': case 'v-ack': case 'v-key': case 'v-quality': case 'v-screen': return this.emit('video', m);
     }
   }
@@ -102,6 +105,12 @@ class HostSession extends EventEmitter {
       if (ch.closed || this.authorized) return;
       if (!perms) { deps.audit('rejected', { peer: peer.id, name: peer.name }); return this.end('rejected'); }
       return this._grant(perms, 'approval');
+    }
+    // Pase de un solo uso para volver a entrar tras reiniciar el equipo desde la sesión.
+    if (m.t === 'resume') {
+      const perms = deps.resume?.(peer.id, String(m.token || ''));
+      if (!perms) return ch.send({ t: 'denied', reason: 'resume_failed' });
+      return this._grant(perms, 'resume');
     }
     if (m.t === 'pw-begin') {
       const pw = deps.password();
@@ -137,7 +146,7 @@ class HostSession extends EventEmitter {
     this.files = new FileTransfers(this.ch, { accept: () => this.perms.files, dir: this.deps.downloadsDir, asUser: this.deps.asUser });
     this.files.on('update', (u) => this.emit('file', u));
     this.deps.audit('session_start', { peer: this.peer.id, name: this.peer.name, ip: this.remoteAddress, internet: this.internet || undefined, method, perms: this.perms });
-    this.ch.send({ t: 'granted', perms: this.perms, screens: this.deps.screens(), hostProof });
+    this.ch.send({ t: 'granted', perms: this.perms, screens: this.deps.screens(), caps: this.deps.caps?.() || {}, hostProof });
     this.emit('granted');
   }
   setPerm(k, v) {
@@ -148,6 +157,8 @@ class HostSession extends EventEmitter {
     this.ch.send({ t: 'perms', perms: this.perms });
   }
   sendFrame(buf) { if (this.authorized) this.ch.sendBinary(T_VIDEO, buf); }
+  /** Pase para volver a entrar tras reiniciar (lo guarda el visor). */
+  sendResume(token) { if (this.authorized) this.ch.send({ t: 'resume-token', token }); }
   end(reason = 'host_closed') {
     if (this.ch.closed) return;
     this.ch.send({ t: 'end', reason });
@@ -300,6 +311,7 @@ class ViewerSession extends EventEmitter {
     this.ch.start();
   }
   ask() { this.ch.send({ t: 'ask' }); }
+  resume(token) { this.ch.send({ t: 'resume', token }); }
   password(pw) { this._pw = pw; this.ch.send({ t: 'pw-begin' }); }
 
   async _msg(m) {
@@ -328,7 +340,8 @@ class ViewerSession extends EventEmitter {
         if (this.granted && typeof m.text === 'string' && m.text.length <= MAX_TEXT) this.emit('clip', m.text);
         return;
       case 'chat': if (this.granted && typeof m.text === 'string') this.emit('chat', m.text.slice(0, 2000)); return;
-      case 'perms': case 'v-config': case 'screens': case 'cursor': if (this.granted) this.emit('info', m); return;
+      case 'perms': case 'v-config': case 'screens': case 'cursor': case 'privacy': case 'notice': if (this.granted) this.emit('info', m); return;
+      case 'resume-token': if (this.granted && typeof m.token === 'string' && m.token.length <= 100) this.emit('resume-token', m.token); return;
     }
   }
   send(m) { this.ch.send(m); }

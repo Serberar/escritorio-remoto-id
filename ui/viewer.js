@@ -94,11 +94,22 @@ const on = {
     $('pw').value = '';
     on.perms({ data: e });
     on.screens({ data: e });
+    // Lo que el otro equipo deja hacer (con el servicio instalado, también modo seguro y reconexión).
+    const allowed = e.caps?.power || [];
+    for (const o of $('power').options) if (o.value) o.hidden = !allowed.includes(o.value);
+    $('power').hidden = !allowed.length;
+    $('privacyBox').hidden = !e.caps?.privacy;
+    $('privacy').checked = false;
     const codecs = [];
     for (const codec of CODECS) if ((await VideoDecoder.isConfigSupported({ codec, optimizeForLatency: true }).catch(() => ({}))).supported) codecs.push(codec);
     msg({ t: 'v-start', codecs, quality: 'balanced' });
     canvas.focus();
   },
+  privacy: (e) => {
+    $('privacy').checked = !!e.data.on;
+    if (e.data.on && !e.data.blocked) toast('Pantalla negra activada. No se pudo bloquear el ratón y el teclado del otro equipo.');
+  },
+  notice: (e) => toast(e.data.text),
   perms: (e) => { perms = e.data.perms; $('noctl').hidden = perms.control; $('file').disabled = !perms.files; },
   screens: (e) => {
     const cur = $('screens').value;
@@ -198,6 +209,19 @@ $('keys').onchange = () => {
 
 // ---------------------------------------------------------------- barra
 $('screens').onchange = () => { msg({ t: 'v-screen', id: $('screens').value }); canvas.focus(); };
+const ASK = {
+  logoff: '¿Cerrar la sesión de Windows del otro equipo? Se perderá lo que no esté guardado.',
+  restart: '¿Reiniciar el otro equipo? Se perderá lo que no esté guardado.',
+  safemode: '¿Reiniciar el otro equipo en modo seguro con red? El siguiente reinicio volverá a ser normal.',
+  shutdown: '¿Apagar el otro equipo? No se podrá volver a conectar hasta que alguien lo encienda.',
+};
+$('power').onchange = () => {
+  const a = $('power').value;
+  $('power').value = '';
+  if (a && can() && (!ASK[a] || confirm(ASK[a]))) msg({ t: 'power', a });
+  canvas.focus();
+};
+$('privacy').onchange = () => { if (can()) msg({ t: 'privacy', on: $('privacy').checked }); else $('privacy').checked = false; canvas.focus(); };
 $('zoom').onchange = () => { const v = $('zoom').value; setZoom(v === 'fit' ? 'fit' : Number(v)); canvas.focus(); };
 $('viewonly').onchange = () => { viewOnly = $('viewonly').checked; releaseAll(); canvas.classList.toggle('watch', viewOnly); canvas.focus(); };
 $('file').onclick = () => api.send('viewer:files');

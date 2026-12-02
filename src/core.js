@@ -25,7 +25,7 @@ const { Updater, sha256File } = require('./updater');
 const { layoutAll } = require('./layout');
 
 const ROOT = path.join(__dirname, '..');
-const VMSG = new Set(['in', 'v-start', 'v-ack', 'v-key', 'v-quality', 'v-screen', 'chat']);
+const VMSG = new Set(['in', 'v-start', 'v-ack', 'v-key', 'v-quality', 'v-screen', 'chat', 'power', 'privacy']);
 
 /** Nombre que ven los demás si no se cambia: el usuario de Windows y, si no se puede leer, el nombre del PC. */
 function defaultName() {
@@ -251,7 +251,16 @@ class Core extends EventEmitter {
       this.server ??= srv; // sin red local sigue recibiendo por internet
     }
     const discovery = this.discovery = new Discovery({ netKey: this.netKey, id: this.identity.id, name, port: this.livePort, udpPort: this.udp, silent: !this.server });
-    discovery.on('change', () => this.changed());
+    discovery.on('change', () => {
+      // Los equipos guardados apuntan su dirección física al verse, para poder encenderlos después.
+      let save = false;
+      for (const p of discovery.peers.values()) {
+        const k = this.cfg.data.contacts[p.id];
+        if (k && p.macs?.length && String(k.macs) !== String(p.macs)) { k.macs = p.macs; save = true; }
+      }
+      if (save) this.cfg.save();
+      this.changed();
+    });
     discovery.on('problem', (c) => { this.problems.set('disc', `El descubrimiento en red no funciona (${c}). Puedes conectar por IP.`); this.changed(); });
     discovery.start();
     if (s.internet) {
@@ -298,6 +307,8 @@ class Core extends EventEmitter {
       unattendedPerms: () => this.cfg.data.settings.unattended,
       gate: this.gate, asks: this.askGate, injector: this.injector, downloadsDir: this.downloadsDir, asUser: this.asUser, screens: () => this.publicScreens(),
       audit: (e, d) => { this.cfg.audit(e, d); this.changed(); },
+      resume: (peer, token) => this.useResume(peer, token),
+      caps: () => this.caps(),
       askApproval: (s) => {
         let done;
         const result = new Promise((r) => { done = r; });
@@ -314,11 +325,17 @@ class Core extends EventEmitter {
     s.on('granted', () => this.pushSessions());
     s.on('clip', (text) => this.setClip(text));
     s.on('chat', (text) => this.emit('host-chat', { sid: s.sid, text }));
+    s.on('power', (a) => this.power(s, a).catch((e) => { this.note('equipo ' + a, e); s.ch.send({ t: 'notice', text: 'El equipo remoto no pudo hacerlo (' + (e.message || e) + ').' }); }));
+    s.on('privacy', (on) => this.setPrivacy(on ? s : null));
     s.on('file', (u) => {
       this.emit('host-file', { sid: s.sid, ...u });
       if (u.state === 'done') this.cfg.audit('file_' + u.dir, { peer: s.peer.id, name: u.name, size: u.size });
     });
-    s.on('close', () => { this.toPanel('panel:stop', { sid: s.sid }); setImmediate(() => this.updateSecureCapture()); });
+    s.on('close', () => {
+      this.toPanel('panel:stop', { sid: s.sid });
+      if (this.privacyOwner === s) this.setPrivacy(null);
+      setImmediate(() => this.updateSecureCapture());
+    });
     s.on('video', (m) => {
       if (m.t === 'v-ack') return Number.isInteger(m.seq) ? this.toPanel('panel:ack', { sid: s.sid, seq: m.seq }) : undefined;
       if (m.t === 'v-key') return this.toPanel('panel:key', { sid: s.sid });
@@ -370,6 +387,77 @@ class Core extends EventEmitter {
     const s = this.hostSession(sid);
     if (!s?.authorized || !s.perms.files || !Array.isArray(paths)) return;
     for (const f of paths) if (typeof f === 'string') await s.files.send(f).catch(() => {});
+  }
+
+  // ---------------------------------------------------------------- control del equipo
+  /** Qué puede hacer quien controla este equipo, según los permisos con los que corre el núcleo. */
+  caps() {
+    const sys = this.mode === 'service';
+    return { power: sys ? ['lock', 'logoff', 'restart', 'safemode', 'shutdown'] : ['lock', 'logoff', 'restart', 'shutdown'], privacy: true, reconnect: sys };
+  }
+  async power(s, a) {
+    if (!this.caps().power.includes(a)) return;
+    const p = require('./power');
+    this.cfg.audit('power', { peer: s.peer.id, name: s.peer.name, msg: a });
+    // Reinicio con el servicio: pase de un solo uso para volver a entrar sin que nadie acepte.
+    if ((a === 'restart' || a === 'safemode') && this.caps().reconnect) s.sendResume(this.issueResume(s));
+    await new Promise((r) => setTimeout(r, 700));
+    if (a === 'lock') return p.lock();
+    if (a === 'logoff') return p.logoff(require('./winuser').sessionId());
+    s.end(a === 'shutdown' ? 'shutting_down' : 'restarting');
+    if (a === 'restart') return p.restart();
+    if (a === 'safemode') return p.safeMode();
+    if (a === 'shutdown') return p.shutdown();
+  }
+  issueResume(s) {
+    const crypto = require('node:crypto');
+    const token = crypto.randomBytes(24).toString('base64url');
+    this.cfg.data.resume = { hash: crypto.createHash('sha256').update(token).digest('hex'), peer: s.peer.id, perms: s.perms, until: Date.now() + 10 * 60_000 };
+    this.cfg.save();
+    return token;
+  }
+  /** Un pase vale una vez, para el mismo equipo y durante 10 minutos. */
+  useResume(peer, token) {
+    const crypto = require('node:crypto');
+    const r = this.cfg.data.resume;
+    if (!r || r.peer !== peer || Date.now() > r.until) return null;
+    const got = Buffer.from(crypto.createHash('sha256').update(token).digest('hex')), want = Buffer.from(String(r.hash));
+    if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+    delete this.cfg.data.resume;
+    this.cfg.save();
+    return r.perms;
+  }
+  /**
+   * Modo privacidad: pantallas en negro para quien está delante (ventanas que la captura no ve, así que quien
+   * controla sigue viendo el escritorio) y, si se puede, su ratón y teclado bloqueados. owner: sesión o null.
+   */
+  setPrivacy(owner) {
+    this.privacyOwner = owner;
+    for (const w of this.privacyWins || []) if (!w.isDestroyed()) w.destroy();
+    this.privacyWins = [];
+    const p = require('./power');
+    if (!owner) { p.blockInput(false); this.notifyPrivacy(false); return; }
+    const page = '<body style="margin:0;background:#000;color:#666;font:20px Segoe UI,sans-serif;display:grid;place-items:center;height:100vh">Atención remota en curso</body>';
+    for (const d of screen.getAllDisplays()) {
+      const w = new BrowserWindow({ ...d.bounds, frame: false, show: false, skipTaskbar: true, focusable: false, resizable: false, movable: false, backgroundColor: '#000000', webPreferences: { sandbox: true, contextIsolation: true } });
+      w.setContentProtection(true); // fuera de la captura
+      w.setIgnoreMouseEvents(true); // los clics de quien controla pasan a lo de debajo
+      w.setAlwaysOnTop(true, 'screen-saver');
+      w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page));
+      w.once('ready-to-show', () => w.showInactive());
+      this.privacyWins.push(w);
+    }
+    this.notifyPrivacy(true, p.blockInput(true));
+  }
+  notifyPrivacy(on, blocked) {
+    for (const x of this.server?.sessions.values() ?? []) if (x.authorized) x.ch.send({ t: 'privacy', on: on && x === this.privacyOwner, blocked: !!blocked });
+  }
+  /** Wake-on-LAN a un equipo guardado de esta red. Devuelve null o el motivo. */
+  async wake(id) {
+    const c = this.cfg.data.contacts[id];
+    if (!c?.macs?.length || !this.discovery) return 'Ese equipo no tiene la dirección física guardada: tiene que haberse visto antes en esta red.';
+    this.discovery.wake(c.macs);
+    return null;
   }
 
   // ---------------------------------------------------------------- portapapeles
@@ -451,9 +539,13 @@ class Core extends EventEmitter {
         ...this.resolveTarget(v.target), identity: this.identity, netKey: this.netKey, name: this.name(), downloadsDir: this.downloadsDir, asUser: this.asUser,
         acceptFile: (f) => (live() ? this.ui.askFile(vid, { name: f.name, size: f.size, peer: s.peer.name }) : false),
       });
-    } catch (e) { return tell('closed', { reason: e.message }); }
+    } catch (e) {
+      if (v.retryUntil > Date.now() && live()) { tell('status', { reason: 'restarting' }); setTimeout(() => this.viewerConnect(vid), 5000); return; }
+      return tell('closed', { reason: e.message });
+    }
     if (!live()) return s.end();
     v.session = s;
+    s.on('resume-token', (t) => { v.resume = { token: t, peer: s.peer.id }; });
     s.on('welcome', (m) => {
       const sock = s.ch.socket;
       const c = this.cfg.data.contacts;
@@ -461,23 +553,35 @@ class Core extends EventEmitter {
       this.cfg.save(); // si falla se avisa, pero la conexion sigue
       this.checkSave();
       this.changed();
-      tell('welcome', { password: !!m.password, approval: !!m.approval, name: s.peer.name, id: s.peer.id });
+      const hello = { password: !!m.password, approval: !!m.approval, name: s.peer.name, id: s.peer.id };
+      // Tras reiniciar el equipo remoto desde aquí: se vuelve a entrar con el pase, sin que nadie acepte.
+      if (v.resume?.peer === s.peer.id) { s.resume(v.resume.token); v.resume = null; v.resuming = hello; v.retryUntil = 0; return tell('status', { reason: 'resuming' }); }
+      tell('welcome', hello);
     });
-    s.on('granted', (m) => { v.perms = m.perms; this.cfg.audit('outgoing', { peer: s.peer.id, name: s.peer.name }); tell('granted', { perms: m.perms, screens: m.screens }); });
-    s.on('denied', (r) => tell('denied', { reason: r }));
+    s.on('granted', (m) => { v.perms = m.perms; this.cfg.audit('outgoing', { peer: s.peer.id, name: s.peer.name }); tell('granted', { perms: m.perms, screens: m.screens, caps: m.caps || {} }); });
+    s.on('denied', (r) => {
+      if (r === 'resume_failed' && v.resuming) { const h = v.resuming; v.resuming = null; return tell('welcome', h); } // pase caducado: lo normal
+      tell('denied', { reason: r });
+    });
     s.on('info', (m) => { if (m.t === 'perms') v.perms = m.perms; tell(m.t, { data: m }); });
     s.on('frame', (buf) => { if (live()) this.emit('frame', vid, buf); });
     s.on('clip', (text) => { v.clip = text; this.setClip(text); });
     s.on('chat', (text) => tell('chat', { text }));
     s.on('file', (u) => tell('file', { u }));
-    s.on('close', (r) => { if (v.session === s) { v.session = null; tell('closed', { reason: r }); } });
+    s.on('close', (r) => {
+      if (v.session !== s) return;
+      v.session = null;
+      tell('closed', { reason: r });
+      // Reinicio pedido desde aquí: se reintenta solo durante 5 minutos.
+      if (r === 'restarting' && v.resume) { v.retryUntil = Date.now() + 5 * 60_000; setTimeout(() => this.viewerConnect(vid), 8000); }
+    });
     s.start();
   }
 
   // ---------------------------------------------------------------- estado y ajustes
   async state() {
     const cfg = this.cfg;
-    const peers = new Map(Object.values(cfg.data.contacts).map((c) => [c.id, { id: c.id, name: c.alias || c.name, host: c.host, last: c.last, online: false, saved: true }]));
+    const peers = new Map(Object.values(cfg.data.contacts).map((c) => [c.id, { id: c.id, name: c.alias || c.name, host: c.host, last: c.last, online: false, saved: true, wake: !!c.macs?.length }]));
     for (const p of this.discovery?.peers.values() ?? []) peers.set(p.id, { ...peers.get(p.id), id: p.id, name: cfg.data.contacts[p.id]?.alias || p.name, host: p.host, online: true, skew: p.skew });
     // Sin adaptadores virtuales (WSL, Hyper-V, VPN...): solo despistan al decir "mi IP".
     const all = Object.entries(os.networkInterfaces()).flatMap(([n, l]) => l.filter((i) => i.family === 'IPv4' && !i.internal).map((i) => ({ n, a: i.address })));

@@ -95,6 +95,7 @@ function render(s) {
   if (sig !== drawn) $('peers').replaceChildren(...list.map((p) => el('li', { className: 'peer' },
     el('span', { className: 'dot ' + (p.online ? 'on' : ''), title: p.online ? 'En línea' : 'No visible en esta red: se intentará por internet' }),
     el('div', { className: 'who' }, el('b', { textContent: p.name }), el('small', { textContent: `${[fmt(p.id), p.host].filter(Boolean).join(' · ')}${p.skew ? ' · tiene mal la fecha u hora' : ''}` })),
+    ...(p.saved && !p.online && p.wake ? [el('button', { className: 'ghost', textContent: 'Encender', title: 'Wake-on-LAN: enciende el equipo si está en esta red y lo permite', onclick: async () => { $('cerr').textContent = (await api.invoke('home:wake', p.id)) || 'Señal de encendido enviada a ' + p.name + '. Puede tardar un minuto en aparecer.'; } })] : []),
     ...(p.saved ? [el('button', { className: 'ghost', textContent: 'Renombrar', onclick: () => rename(p) }), el('button', { className: 'ghost', textContent: 'Quitar', onclick: () => api.invoke('home:forget', p.id) })] : []),
     el('button', { className: 'primary', textContent: 'Conectar', onclick: () => connect(p.id) }))));
   drawn = sig;
