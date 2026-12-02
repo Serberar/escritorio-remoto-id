@@ -118,7 +118,8 @@ async function main() {
 
   if (role === 'client') return startClient();
   core = new Core({
-    brand, note, dev, port: PORT, udp: UDP, downloadsDir, asUser: system ? winuser.asUser : undefined, mode: system ? 'service' : role,
+    brand, note, dev, port: PORT, udp: UDP, downloadsDir, asUser: system ? winuser.asUser : undefined,
+    autoName: system ? () => winuser.sessionUser()?.user || require('node:os').hostname() : undefined, mode: system ? 'service' : role,
     ui: { askFile: (vid, f) => ui.askFile(vid, f) },
     update: updateKind && {
       kind: updateKind, portableExe,

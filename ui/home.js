@@ -79,7 +79,7 @@ function render(s) {
   applyTheme(s.settings.theme);
   applyBrand(s.brand);
   $('myid').textContent = fmt(s.id);
-  $('myname').textContent = s.settings.name;
+  $('myname').textContent = s.name || s.settings.name;
   $('myip').textContent = s.ips.join(', ') || 'sin red';
   $('state').textContent = s.listening ? 'Listo para recibir conexiones' : 'No recibe conexiones';
   $('state').className = s.listening ? 'ok' : 'off';
@@ -107,6 +107,7 @@ function render(s) {
   if (!loaded) {
     loaded = true;
     $('s-name').value = s.settings.name;
+    $('s-name').placeholder = s.mode === 'service' ? 'Automático: ' + s.name : '';
     $('s-theme').value = s.settings.theme || 'system';
     for (const k of ['allowIncoming', 'internet', 'allowApproval', 'autostart']) $('s-' + k).checked = s.settings[k];
     // Instalado, el servicio arranca con Windows siempre: la casilla no aplica.

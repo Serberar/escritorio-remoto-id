@@ -39,6 +39,7 @@ class Core extends EventEmitter {
    * @param {Function} o.note           registro de errores
    * @param {number} o.port, o.udp      puertos de la red local
    * @param {Function} o.downloadsDir   carpeta de archivos recibidos
+   * @param {Function} [o.autoName]     nombre automático (instalado: usuario de la sesión o nombre del PC)
    * @param {Function} [o.asUser]       asUser(fn): fn con los permisos del usuario de la sesión (como SYSTEM)
    * @param {object} o.ui               peticiones a la interfaz: askFile(vid, f) -> Promise<bool>
    * @param {object} o.update           { kind, portableExe, beforeApply() } o null
@@ -68,7 +69,7 @@ class Core extends EventEmitter {
   // ---------------------------------------------------------------- arranque y cierre
   async start() {
     const cfg = this.cfg = new Config(app.getPath('userData'), safeStorage, {
-      settings: { name: defaultName(), theme: 'system', allowIncoming: true, internet: true, allowApproval: true, autostart: true, unattended: { control: true, clipboard: true, files: true } },
+      settings: { name: this.autoName ? '' : defaultName(), theme: 'system', allowIncoming: true, internet: true, allowApproval: true, autostart: true, unattended: { control: true, clipboard: true, files: true } },
     });
     // Sin cifrado disponible no se toca nada: se perderian la identidad y las claves.
     if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Windows no permite usar el cifrado de esta cuenta. Cierra sesión y vuelve a entrar.');
@@ -76,10 +77,12 @@ class Core extends EventEmitter {
     // Hasta la 0.4.1 el nombre por defecto era el del PC ("desktop", "DESKTOP-AB12CD"...), que se repite mucho.
     // Se hace una sola vez: después, el nombre es el que se elija en Ajustes, sea cual sea.
     if (!cfg.data.nameFromUser) {
-      if (cfg.data.settings.name === os.hostname()) cfg.data.settings.name = defaultName();
+      if (cfg.data.settings.name === os.hostname()) cfg.data.settings.name = this.autoName ? '' : defaultName();
       cfg.data.nameFromUser = true;
       cfg.save();
     }
+    // Como SYSTEM, el nombre de la cuenta es "SYSTEM": nombre automático (el del usuario de la sesión).
+    if (this.autoName && cfg.data.settings.name === os.userInfo().username) { cfg.data.settings.name = ''; cfg.save(); }
     if (cfg.recovered) {
       cfg.audit('config_recovered', { msg: cfg.recovered });
       this.problems.set('config', cfg.recovered === 'copia' ? 'La configuración estaba dañada y se ha recuperado de la copia.' : 'La configuración estaba dañada y se ha empezado de cero. Revisa los ajustes.');
@@ -110,6 +113,8 @@ class Core extends EventEmitter {
     await this.startNetwork();
     powerMonitor.on('resume', () => this.startNetwork()); // tras suspender, la red suele ser otra
     setInterval(() => this.pollClipboard(), 700);
+    // Nombre automático: si cambia el usuario de la sesión, se anuncia el nuevo.
+    if (this.autoName) { let last = this.name(); setInterval(() => { const n = this.name(); if (n !== last) { last = n; this.startNetwork(); } }, 10_000); }
     this.startUpdater();
   }
   /** Cierra de verdad: deja de escuchar y corta sesiones. */
@@ -124,6 +129,11 @@ class Core extends EventEmitter {
   }
   /** El panel (captura) solo admite pedir la captura de escritorio. */
   isPanel(wc) { return !!wc && wc === this.panel?.webContents; }
+  /**
+   * Nombre que ven los demás: el elegido en Ajustes o, si se deja vacío (instalado), el del usuario con la sesión
+   * iniciada, que cambia con él.
+   */
+  name() { return cleanName(this.cfg.data.settings.name || (this.autoName ? this.autoName() : defaultName())); }
   checkSave() {
     if (this.cfg.saveError) this.problems.set('save', 'No se pudo guardar la configuración (' + this.cfg.saveError + '). Los cambios se perderán al cerrar.');
     else this.problems.delete('save');
@@ -193,7 +203,7 @@ class Core extends EventEmitter {
     this.discovery?.stop();
     this.discovery = null;
     if (this.wan) { const old = this.wan; this.wan = null; await old.stop(); }
-    const s = this.cfg.data.settings, name = cleanName(s.name);
+    const s = this.cfg.data.settings, name = this.name();
     this.problems.delete('net');
     this.problems.delete('disc');
     if (s.allowIncoming) {
@@ -397,7 +407,7 @@ class Core extends EventEmitter {
     let s;
     try {
       s = await ViewerSession.connect({
-        ...this.resolveTarget(v.target), identity: this.identity, netKey: this.netKey, name: cleanName(this.cfg.data.settings.name), downloadsDir: this.downloadsDir, asUser: this.asUser,
+        ...this.resolveTarget(v.target), identity: this.identity, netKey: this.netKey, name: this.name(), downloadsDir: this.downloadsDir, asUser: this.asUser,
         acceptFile: (f) => (live() ? this.ui.askFile(vid, { name: f.name, size: f.size, peer: s.peer.name }) : false),
       });
     } catch (e) { return tell('closed', { reason: e.message }); }
@@ -437,7 +447,7 @@ class Core extends EventEmitter {
       sessions: this.sessionList(), brand: this.brand, version: app.getVersion(), update: u && { state: u.state, version: u.version }, id: this.identity.id, ips, port: this.livePort,
       problem: [...this.problems.values()].join(' ') || null, settings: cfg.data.settings, hasPassword: !!cfg.getSecret('password'), listening: !!this.server,
       internet: this.wan ? this.wan.state : 'off', peers: [...peers.values()].sort((a, b) => b.online - a.online || a.name.localeCompare(b.name)), audit: cfg.readAudit(60),
-      dataDir: app.getPath('userData'), mode: this.mode || 'alone',
+      dataDir: app.getPath('userData'), mode: this.mode || 'alone', name: this.name(),
     };
   }
   async setPassword(pw) {
@@ -453,7 +463,7 @@ class Core extends EventEmitter {
   async setSettings(s) {
     const cfg = this.cfg, cur = cfg.data.settings;
     cfg.data.settings = {
-      name: cleanName(s.name), theme: cur.theme, allowIncoming: !!s.allowIncoming, internet: !!s.internet, allowApproval: !!s.allowApproval, autostart: !!s.autostart,
+      name: String(s.name ?? '').trim() || !this.autoName ? cleanName(s.name) : '', theme: cur.theme, allowIncoming: !!s.allowIncoming, internet: !!s.internet, allowApproval: !!s.allowApproval, autostart: !!s.autostart,
       unattended: { control: !!s.unattended?.control, clipboard: !!s.unattended?.clipboard, files: !!s.unattended?.files },
     };
     cfg.save();
