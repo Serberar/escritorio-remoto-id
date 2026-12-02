@@ -115,6 +115,39 @@ async function launch(name, port) {
     if (!fs.readFileSync(got).equals(data)) throw new Error('archivo distinto');
     step('archivo de 3 MB identico');
 
+    // gestor de archivos: navegar, descargar una carpeta con subcarpetas y subir otra
+    const tree = path.join(tmp, 'arbol'), bytes = (n) => require('node:crypto').randomBytes(n);
+    fs.mkdirSync(path.join(tree, 'sub', 'mas'), { recursive: true });
+    const content = { 'a.txt': bytes(1000), 'sub/b.bin': bytes(200000), 'sub/mas/c.bin': bytes(70000) };
+    for (const [k, v] of Object.entries(content)) fs.writeFileSync(path.join(tree, k), v);
+    await V.a.evaluate(({ app }, d) => app.setPath('downloads', d), path.join(tmp, 'vdl'));
+    await viewer.click('#fileman');
+    const fm = await V.page('files.html');
+    await fm.waitForSelector('#list tr');
+    const places = await fm.$$eval('#list tr', (r) => r.map((x) => x.textContent));
+    if (!places.some((x) => /Descargas/.test(x)) || !places.some((x) => /Disco C:/.test(x))) throw new Error('sitios: ' + places);
+    await fm.fill('#path', tmp);
+    await fm.press('#path', 'Enter');
+    await fm.waitForSelector('#list tr.fdir:has-text("arbol")');
+    await fm.click('#list tr:has-text("arbol")');
+    await fm.click('#get');
+    const vdl = path.join(tmp, 'vdl', require('../branding/branding.json').appName, 'arbol');
+    await until(() => Object.keys(content).every((k) => fs.existsSync(path.join(vdl, k))), 'carpeta descargada');
+    for (const [k, v] of Object.entries(content)) if (!fs.readFileSync(path.join(vdl, k)).equals(v)) throw new Error('distinto ' + k);
+    step('gestor de archivos: carpeta con subcarpetas descargada idéntica');
+    const up = path.join(tmp, 'subida'), dest = path.join(tmp, 'destino');
+    fs.mkdirSync(path.join(up, 'x'), { recursive: true }); fs.mkdirSync(dest);
+    const upData = bytes(150000);
+    fs.writeFileSync(path.join(up, 'x', 'd.bin'), upData);
+    const r = await V.a.evaluate((_e, [vidPath, d]) => { const c = global.rdCore; const vid = [...c.viewers.keys()].pop(); return c.viewerFsPut(vid, [vidPath], d); }, [up, dest]);
+    if (r.error) throw new Error(r.error);
+    await until(() => fs.existsSync(path.join(dest, 'subida', 'x', 'd.bin')), 'carpeta subida');
+    if (!fs.readFileSync(path.join(dest, 'subida', 'x', 'd.bin')).equals(upData)) throw new Error('subida distinta');
+    const fuera = await fm.evaluate(() => api.invoke('files:list', 'relativa\\no'));
+    if (!fuera.error) throw new Error('una ruta relativa no debe listarse');
+    step('gestor de archivos: carpeta subida a la carpeta elegida; rutas relativas rechazadas');
+    await fm.close();
+
     // cortar desde el host
     await panel.click('.danger');
     await until(async () => /cerró la sesión/.test(await viewer.textContent('#status')), 'corte del host');
@@ -147,6 +180,7 @@ async function launch(name, port) {
     await V.a.evaluate(({ app }) => app.exit(0)).catch(() => {});
     await H.a.evaluate(({ app }) => app.exit(0)).catch(() => {});
     await H.a.coreApp?.evaluate(({ app }) => app.exit(0)).catch(() => {});
+    for (const x of [V.a, H.a, H.a.coreApp]) { try { x?.process().kill(); } catch { /* ya cerrado */ } } // que no quede ninguno escuchando
     await new Promise((r) => setTimeout(r, 800));
     try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); } catch { /* que no tape el fallo real */ }
   }

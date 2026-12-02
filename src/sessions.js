@@ -88,6 +88,8 @@ class HostSession extends EventEmitter {
       // Control del equipo (bloquear, reiniciar...) y modo privacidad: solo con permiso de ratón y teclado.
       case 'power': if (this.perms.control && typeof m.a === 'string') this.emit('power', m.a); return;
       case 'privacy': if (this.perms.control) this.emit('privacy', !!m.on); return;
+      // Gestor de archivos: solo con permiso de archivos. Responde siempre con fs-r y el mismo rid.
+      case 'fs-list': case 'fs-get': return this._fs(m);
       case 'v-start': case 'v-ack': case 'v-key': case 'v-quality': case 'v-screen': return this.emit('video', m);
     }
   }
@@ -143,7 +145,8 @@ class HostSession extends EventEmitter {
     this.perms = { control: !!perms.control, clipboard: !!perms.clipboard, files: !!perms.files };
     this.method = method;
     this.since = Date.now();
-    this.files = new FileTransfers(this.ch, { accept: () => this.perms.files, dir: this.deps.downloadsDir, asUser: this.deps.asUser });
+    // Lo que llega va a Descargas o, desde el gestor de archivos, a la carpeta elegida (si existe y se puede escribir).
+    this.files = new FileTransfers(this.ch, { accept: (f) => this.perms.files && (!f.dest || !!this.deps.fs?.isDir(f.dest)), dir: this.deps.downloadsDir, asUser: this.deps.asUser });
     this.files.on('update', (u) => this.emit('file', u));
     this.deps.audit('session_start', { peer: this.peer.id, name: this.peer.name, ip: this.remoteAddress, internet: this.internet || undefined, method, perms: this.perms });
     this.ch.send({ t: 'granted', perms: this.perms, screens: this.deps.screens(), caps: this.deps.caps?.() || {}, hostProof });
@@ -155,6 +158,16 @@ class HostSession extends EventEmitter {
     if (k === 'control' && !v) this.deps.injector.release(this);
     if (k === 'files' && !v) this.files.cancelAll();
     this.ch.send({ t: 'perms', perms: this.perms });
+  }
+  async _fs(m) {
+    const rid = Number.isInteger(m.rid) ? m.rid : 0, reply = (r) => this.ch.send({ t: 'fs-r', rid, ...r });
+    if (!this.perms.files || !this.deps.fs) return reply({ error: 'Sin permiso de archivos.' });
+    try {
+      if (m.t === 'fs-list') return reply({ path: String(m.path || ''), entries: await this.deps.fs.list(String(m.path || '')) });
+      const items = await this.deps.fs.walk(String(m.path || ''));
+      reply({ count: items.length, size: items.reduce((n, x) => n + x.size, 0) });
+      for (const x of items) { if (this.ch.closed || !this.perms.files) break; await this.files.send(x.file, { as: x.rel, req: rid }).catch(() => {}); }
+    } catch (e) { reply({ error: fsError(e) }); }
   }
   sendFrame(buf) { if (this.authorized) this.ch.sendBinary(T_VIDEO, buf); }
   /** Pase para volver a entrar tras reiniciar (lo guarda el visor). */
@@ -276,7 +289,11 @@ class ViewerSession extends EventEmitter {
     this.ch = channel;
     this.peer = channel.peer;
     this.granted = false;
-    this.files = new FileTransfers(channel, { accept: (f) => this.granted && acceptFile(f), dir: downloadsDir, asUser });
+    this.wanted = new Set(); // descargas pedidas desde el gestor de archivos: se aceptan solas
+    this.calls = new Map();
+    this.nextRid = 1;
+    this.files = new FileTransfers(channel, { accept: (f) => this.granted && (this.wanted.has(f.req) || acceptFile(f)), dir: downloadsDir, asUser });
+    channel.on('close', () => { for (const c of this.calls.values()) c({ error: 'Se cerró la conexión.' }); this.calls.clear(); });
     this.files.on('update', (u) => this.emit('file', u));
     channel.on('message', (m) => this._msg(m).catch(() => this.end()));
     channel.on('binary', (type, buf) => { if (type === T_VIDEO && this.granted) this.emit('frame', buf); });
@@ -312,6 +329,16 @@ class ViewerSession extends EventEmitter {
   }
   ask() { this.ch.send({ t: 'ask' }); }
   resume(token) { this.ch.send({ t: 'resume', token }); }
+  /** Pregunta con respuesta (fs-r). Sin respuesta en 30 s, error. */
+  request(m) {
+    const rid = this.nextRid++;
+    return new Promise((resolve) => {
+      const t = setTimeout(() => { this.calls.delete(rid); resolve({ error: 'El otro equipo no responde.' }); }, 30_000);
+      this.calls.set(rid, (r) => { clearTimeout(t); resolve(r); });
+      if (m.t === 'fs-get') this.wanted.add(rid);
+      this.ch.send({ ...m, rid });
+    });
+  }
   password(pw) { this._pw = pw; this.ch.send({ t: 'pw-begin' }); }
 
   async _msg(m) {
@@ -341,6 +368,7 @@ class ViewerSession extends EventEmitter {
         return;
       case 'chat': if (this.granted && typeof m.text === 'string') this.emit('chat', m.text.slice(0, 2000)); return;
       case 'perms': case 'v-config': case 'screens': case 'cursor': case 'privacy': case 'notice': if (this.granted) this.emit('info', m); return;
+      case 'fs-r': { const c = this.calls.get(m.rid); if (c) { this.calls.delete(m.rid); c(m); } return; }
       case 'resume-token': if (this.granted && typeof m.token === 'string' && m.token.length <= 100) this.emit('resume-token', m.token); return;
     }
   }
@@ -351,6 +379,12 @@ class ViewerSession extends EventEmitter {
     this.ch.send({ t: 'end', reason });
     this.ch.destroy(reason, true);
   }
+}
+
+/** Error de disco explicado para personas. */
+function fsError(e) {
+  const c = e?.code || e?.message;
+  return ({ ENOENT: 'No existe.', EACCES: 'No hay permiso para entrar ahí.', EPERM: 'No hay permiso para entrar ahí.', EBUSY: 'Está en uso.', no_user: 'Nadie ha iniciado sesión en el otro equipo.', too_many: 'Hay demasiados archivos: elige una carpeta más concreta.' })[c] || 'No se pudo (' + c + ').';
 }
 
 /** Motivo por el que una contrasena de acceso no vale, o null. El equipo es accesible desde internet. */

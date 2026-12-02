@@ -101,6 +101,11 @@ class Core extends EventEmitter {
     // Hasta la 0.2 habia una clave de empresa y los ID se calculaban de otra forma: los contactos ya no valen.
     if (cfg.getSecret('companyKey')) { await cfg.setSecret('companyKey', null); cfg.data.contacts = {}; cfg.save(); }
     this.checkSave();
+    // Disco para el gestor de archivos, con los permisos del usuario de la sesión.
+    const asUser = this.asUser || ((fn) => fn());
+    this.fs = require('./fsops').makeFs(asUser, this.folders || (() => [
+      { name: 'Escritorio', path: app.getPath('desktop') }, { name: 'Documentos', path: app.getPath('documents') }, { name: 'Descargas', path: app.getPath('downloads') },
+    ]));
     try { this.injector = new (require('./input-win').Injector)(); } catch (e) {
       this.injector = { handle() {}, release() {} };
       this.note('control de raton y teclado', e);
@@ -308,6 +313,7 @@ class Core extends EventEmitter {
       gate: this.gate, asks: this.askGate, injector: this.injector, downloadsDir: this.downloadsDir, asUser: this.asUser, screens: () => this.publicScreens(),
       audit: (e, d) => { this.cfg.audit(e, d); this.changed(); },
       resume: (peer, token) => this.useResume(peer, token),
+      fs: this.fs,
       caps: () => this.caps(),
       askApproval: (s) => {
         let done;
@@ -520,6 +526,30 @@ class Core extends EventEmitter {
   async viewerAsk(vid) { this.viewers.get(vid)?.session?.ask(); }
   async viewerPassword(vid, pw) { this.viewers.get(vid)?.session?.password(String(pw).slice(0, 256)); }
   async viewerMsg(vid, m) { const s = this.viewers.get(vid)?.session; if (m && VMSG.has(m.t) && s?.granted) s.send(m); }
+  /** Gestor de archivos: contenido de una carpeta del otro equipo ('' = sitios y unidades). */
+  async viewerFsList(vid, p) {
+    const s = this.viewers.get(vid)?.session;
+    if (!s?.granted) return { error: 'No hay sesión.' };
+    return s.request({ t: 'fs-list', path: String(p || '') });
+  }
+  /** Descarga un archivo o una carpeta entera del otro equipo a Descargas. */
+  async viewerFsGet(vid, p) {
+    const s = this.viewers.get(vid)?.session;
+    if (!s?.granted) return { error: 'No hay sesión.' };
+    return s.request({ t: 'fs-get', path: String(p) });
+  }
+  /** Sube archivos o carpetas de este equipo a una carpeta del otro. */
+  async viewerFsPut(vid, paths, dest) {
+    const s = this.viewers.get(vid)?.session;
+    if (!s?.granted || !Array.isArray(paths) || typeof dest !== 'string') return { error: 'No hay sesión.' };
+    let n = 0;
+    for (const p of paths.filter((x) => typeof x === 'string')) {
+      let items;
+      try { items = await this.fs.walk(p); } catch (e) { return { error: 'No se pudo leer ' + p + ' (' + (e.code || e.message) + ').' }; }
+      for (const x of items) { await s.files.send(x.file, { as: x.rel, dest }).catch(() => {}); n++; }
+    }
+    return { count: n };
+  }
   async viewerSendFiles(vid, paths) {
     const s = this.viewers.get(vid)?.session;
     if (!s?.granted || !Array.isArray(paths)) return;

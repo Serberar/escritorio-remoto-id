@@ -120,6 +120,7 @@ async function main() {
   core = new Core({
     brand, note, dev, port: PORT, udp: UDP, downloadsDir, asUser: system ? winuser.asUser : undefined,
     agentExe: system ? [path.join(path.dirname(SERVICE_EXE), 'EscritorioRemotoIDAgente.exe'), path.join(ROOT, 'build', 'servicio', 'EscritorioRemotoIDAgente.exe')].find((f) => fs.existsSync(f)) : undefined,
+    folders: system ? () => [['Escritorio', 'desktop'], ['Documentos', 'documents'], ['Descargas', 'downloads']].map(([name, k]) => ({ name, path: winuser.userFolder(k) })) : undefined,
     autoName: system ? () => winuser.sessionUser()?.user || require('node:os').hostname() : undefined, // Pruebas (sin empaquetar): RD_TEST_SERVICE hace que el núcleo se comporte como el del servicio.
     mode: system || (dev && process.env.RD_TEST_SERVICE) ? 'service' : role,
     ui: { askFile: (vid, f) => ui.askFile(vid, f) },

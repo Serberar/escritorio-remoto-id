@@ -41,6 +41,7 @@ class UI {
     this.iconPath = path.join(ROOT, 'branding', 'icon.png');
     this.viewers = new Map(); // webContents.id -> { win, vid }
     this.byVid = new Map();   // vid -> win
+    this.fileWins = new Map(); // vid -> ventana del gestor de archivos
     this.crashes = [];
     this.quitting = false;
     this.last = null;         // último estado recibido
@@ -140,7 +141,11 @@ class UI {
     this.viewers.set(id, { win: w, vid });
     this.byVid.set(vid, w);
     w.once('ready-to-show', () => w.show());
-    w.on('closed', () => { this.viewers.delete(id); this.byVid.delete(vid); this.core.viewerClose(vid).catch(() => {}); });
+    w.on('closed', () => {
+      this.viewers.delete(id); this.byVid.delete(vid);
+      const f = this.fileWins.get(vid); if (f && !f.isDestroyed()) f.close();
+      this.core.viewerClose(vid).catch(() => {});
+    });
     w.webContents.on('render-process-gone', (_e, d) => {
       if (this.quitting || w.isDestroyed()) return;
       this.note('visor caido', d.reason);
@@ -154,8 +159,19 @@ class UI {
     const w = this.byVid.get(vid);
     if (!w || w.isDestroyed()) return;
     if (k === 'status' || k === 'closed') data = { text: explain(data.reason) };
-    if (k === 'welcome') w.setTitle(`${data.name} (${data.id}) - ${this.brand.appName}`);
+    if (k === 'welcome') { w.setTitle(`${data.name} (${data.id}) - ${this.brand.appName}`); w.peerName = data.name; }
+    if (k === 'file') { const f = this.fileWins.get(vid); if (f && !f.isDestroyed()) f.webContents.send('files:progress', data.u); }
     w.webContents.send('viewer:event', { k, ...data });
+  }
+  /** Gestor de archivos de una sesión (una ventana por sesión). */
+  openFiles(vid) {
+    const old = this.fileWins.get(vid);
+    if (old && !old.isDestroyed()) { old.show(); old.focus(); return; }
+    const w = this.win('files.html', { width: 860, height: 600, minWidth: 520, minHeight: 360 });
+    w.vid = vid;
+    this.fileWins.set(vid, w);
+    w.once('ready-to-show', () => w.show());
+    w.on('closed', () => { if (this.fileWins.get(vid) === w) this.fileWins.delete(vid); });
   }
   /** El otro equipo quiere enviar un archivo a este. */
   async askFile(vid, f) {
@@ -202,6 +218,18 @@ class UI {
       if (r.filePaths.length) quiet(core.hostSendFiles(sid, r.filePaths));
     }));
 
+    // Gestor de archivos: cada ventana solo trabaja con su sesión.
+    const fromFiles = (fn) => (e, ...a) => { const w = [...this.fileWins.values()].find((x) => !x.isDestroyed() && x.webContents === e.sender); if (!w) throw new Error('no permitido'); return fn(w, ...a); };
+    ipcMain.on('viewer:fileman', fromViewer((v) => this.openFiles(v.vid)));
+    ipcMain.on('files:ready', (e) => { try { fromFiles((w) => w.webContents.send('files:brand', { brand: this.brand, theme: this.last?.settings?.theme, title: 'Archivos de ' + (this.byVid.get(w.vid)?.peerName || 'el otro equipo') + ' - ' + this.brand.appName }))(e); } catch { /* ajena */ } });
+    ipcMain.handle('files:list', fromFiles((w, p) => core.viewerFsList(w.vid, String(p ?? ''))));
+    ipcMain.handle('files:get', fromFiles((w, p) => core.viewerFsGet(w.vid, String(p))));
+    ipcMain.handle('files:put', fromFiles(async (w, dest, kind) => {
+      const r = await dialog.showOpenDialog(w, { properties: kind === 'folder' ? ['openDirectory', 'multiSelections'] : ['openFile', 'multiSelections'] });
+      if (r.canceled || !r.filePaths.length) return null;
+      return core.viewerFsPut(w.vid, r.filePaths, String(dest));
+    }));
+    ipcMain.on('files:folder', (e) => { try { fromFiles(() => this.openDownloads())(e); } catch { /* ajena */ } });
     ipcMain.on('viewer:ready', fromViewer((v) => { v.win.webContents.send('viewer:event', { k: 'brand', brand: this.brand, theme: this.last?.settings?.theme }); quiet(core.viewerConnect(v.vid)); }));
     ipcMain.on('viewer:reconnect', fromViewer((v) => quiet(core.viewerConnect(v.vid))));
     ipcMain.on('viewer:ask', fromViewer((v) => quiet(core.viewerAsk(v.vid))));

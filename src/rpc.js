@@ -15,7 +15,7 @@ const MAX = 64 * 1024 * 1024;
 const VERSION = 1;
 /** Lo que la interfaz puede pedir al núcleo. Nada más se atiende. */
 const CORE_METHODS = new Set([
-  'state', 'checkTarget', 'viewerOpen', 'viewerClose', 'viewerFocus', 'viewerAsk', 'viewerPassword', 'viewerMsg', 'viewerSendFiles', 'viewerConnect',
+  'state', 'checkTarget', 'viewerOpen', 'viewerClose', 'viewerFocus', 'viewerAsk', 'viewerPassword', 'viewerMsg', 'viewerSendFiles', 'viewerConnect', 'viewerFsList', 'viewerFsGet', 'viewerFsPut',
   'hostDecide', 'hostEnd', 'hostPerm', 'hostSay', 'hostSendFiles', 'setPassword', 'setSettings', 'setTheme', 'setAlias', 'forget', 'wake',
 ]);
 /** Avisos del núcleo que se reenvían a la interfaz. */

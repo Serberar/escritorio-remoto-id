@@ -71,3 +71,14 @@ dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--c
 #sessions .card { margin-bottom: 14px; } .session h2 { margin: 0 0 2px; font-size: 17px; } .session .head { align-items: flex-start; gap: 12px; margin: 0 0 4px; }
 .session.ask { border: 2px solid #d97706; } .session.live { border-left: 4px solid var(--ok); }
 .perms { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0; } .session .log { max-height: 140px; margin: 8px 0; font-size: 14px; }
+/* gestor de archivos */
+.files { display: flex; flex-direction: column; height: 100%; }
+.fbar, .ffoot { display: flex; gap: 6px; align-items: center; padding: 8px 10px; background: var(--card); border-bottom: 1px solid var(--line); }
+.ffoot { border-bottom: 0; border-top: 1px solid var(--line); flex-wrap: wrap; } .fbar button, .ffoot button { padding: 5px 10px; }
+.fbar input { flex: 1; padding: 5px 10px; font-size: 14px; }
+.fmain { flex: 1; min-height: 0; overflow: auto; padding: 0 10px; } .fmain .err { margin: 8px 0; }
+.files table { font-size: 14px; } .files tbody tr { cursor: default; } .files tbody tr:hover { background: color-mix(in srgb, var(--brand) 8%, transparent); }
+.files tr.sel { background: color-mix(in srgb, var(--brand) 22%, transparent) !important; }
+.files tr.fdir td:first-child::before { content: ""; display: inline-block; width: 13px; height: 10px; margin-right: 8px; border-radius: 2px; background: #d9a514; vertical-align: -1px; }
+.files td:nth-child(2) { text-align: right; white-space: nowrap; } .files td:nth-child(3) { white-space: nowrap; color: var(--muted); }
+#fstat { margin-left: auto; font-size: 13px; }

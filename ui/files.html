@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+<link rel="stylesheet" href="style.css"><title></title></head>
+<body class="files">
+<header class="fbar">
+  <button id="up" title="Carpeta de arriba">Arriba</button><button id="places">Inicio</button>
+  <input id="path" aria-label="Carpeta del otro equipo" spellcheck="false">
+  <button id="reload">Actualizar</button>
+</header>
+<main class="fmain">
+  <p id="ferr" class="err" role="alert"></p>
+  <div class="tw"><table><thead><tr><th>Nombre</th><th>Tamaño</th><th>Modificado</th></tr></thead><tbody id="list"></tbody></table></div>
+</main>
+<footer class="ffoot">
+  <button id="get" class="primary" disabled>Descargar</button>
+  <button id="putFiles">Subir archivos aquí</button><button id="putDir">Subir carpeta aquí</button>
+  <button id="local">Ver lo descargado</button>
+  <span id="fstat" class="muted" role="status"></span>
+</footer>
+<script src="common.js"></script><script src="files.js"></script>
+</body></html>

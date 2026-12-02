@@ -90,17 +90,22 @@ function asUser(fn) {
   } finally { a.CloseHandle(tok); }
 }
 
-// FOLDERID_Downloads {374DE290-123F-4565-9164-39C4925E467B}, en el orden de bytes de GUID.
-const DOWNLOADS = Buffer.from([0x90, 0xe2, 0x4d, 0x37, 0x3f, 0x12, 0x65, 0x45, 0x91, 0x64, 0x39, 0xc4, 0x92, 0x5e, 0x46, 0x7b]);
-/** Carpeta Descargas del usuario de la sesión, o null si no hay nadie. */
-function userDownloads() {
+// Carpetas conocidas, en el orden de bytes de GUID.
+const FOLDERS = {
+  downloads: Buffer.from([0x90, 0xe2, 0x4d, 0x37, 0x3f, 0x12, 0x65, 0x45, 0x91, 0x64, 0x39, 0xc4, 0x92, 0x5e, 0x46, 0x7b]), // {374DE290-123F-4565-9164-39C4925E467B}
+  desktop: Buffer.from([0x3a, 0xcc, 0xbf, 0xb4, 0x2c, 0xdb, 0x4c, 0x42, 0xb0, 0x29, 0x7f, 0xe9, 0x9a, 0x87, 0xc6, 0x41]), // {B4BFCC3A-DB2C-424C-B029-7FE99A87C641}
+  documents: Buffer.from([0xd0, 0x9a, 0xd3, 0xfd, 0x8f, 0x23, 0xaf, 0x46, 0xad, 0xb4, 0x6c, 0x85, 0x48, 0x03, 0x69, 0xc7]), // {FDD39AD0-238F-46AF-ADB4-6C85480369C7}
+};
+/** Carpeta del usuario de la sesión ('downloads', 'desktop', 'documents'), o null si no hay nadie. */
+function userFolder(which) {
   const a = load(), tok = userToken();
   if (!tok) return null;
   try {
     const out = [null];
-    if (a.SHGetKnownFolderPath(DOWNLOADS, 0, tok, out) !== 0) return null;
+    if (a.SHGetKnownFolderPath(FOLDERS[which], 0, tok, out) !== 0) return null;
     try { return a.decodeW(out[0]); } finally { a.CoTaskMemFree(out[0]); }
   } finally { a.CloseHandle(tok); }
 }
+const userDownloads = () => userFolder('downloads');
 
-module.exports = { sessionId, isSystem, sessionUser, userToken, asUser, userDownloads };
+module.exports = { sessionId, isSystem, sessionUser, userToken, asUser, userDownloads, userFolder };

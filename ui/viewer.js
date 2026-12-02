@@ -110,7 +110,7 @@ const on = {
     if (e.data.on && !e.data.blocked) toast('Pantalla negra activada. No se pudo bloquear el ratón y el teclado del otro equipo.');
   },
   notice: (e) => toast(e.data.text),
-  perms: (e) => { perms = e.data.perms; $('noctl').hidden = perms.control; $('file').disabled = !perms.files; },
+  perms: (e) => { perms = e.data.perms; $('fileman').disabled = !perms.files; $('noctl').hidden = perms.control; $('file').disabled = !perms.files; },
   screens: (e) => {
     const cur = $('screens').value;
     $('screens').replaceChildren(...e.data.screens.map((s) => new Option(s.label + (s.primary ? ' (principal)' : ''), s.id)));
@@ -225,6 +225,7 @@ $('privacy').onchange = () => { if (can()) msg({ t: 'privacy', on: $('privacy').
 $('zoom').onchange = () => { const v = $('zoom').value; setZoom(v === 'fit' ? 'fit' : Number(v)); canvas.focus(); };
 $('viewonly').onchange = () => { viewOnly = $('viewonly').checked; releaseAll(); canvas.classList.toggle('watch', viewOnly); canvas.focus(); };
 $('file').onclick = () => api.send('viewer:files');
+$('fileman').onclick = () => api.send('viewer:fileman');
 $('folder').onclick = () => api.send('viewer:folder');
 $('chat').onclick = () => { $('side').hidden = !$('side').hidden; layout(); };
 $('end').onclick = () => api.send('viewer:end');

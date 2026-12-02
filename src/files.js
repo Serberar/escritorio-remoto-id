@@ -20,6 +20,14 @@ function safeName(name) {
   if (n.length > 150) { const e = path.extname(n).slice(0, 20); n = n.slice(0, 150 - e.length) + e; }
   return n;
 }
+/**
+ * Ruta relativa segura para un archivo dentro de una carpeta enviada ("carpeta/sub/a.txt"): cada parte se limpia
+ * como un nombre suelto, asi que nunca sale de la carpeta de destino.
+ */
+function safeRel(name) {
+  const parts = String(name ?? '').split(/[\\/]+/).filter((x) => x && x !== '.' && x !== '..').slice(-20).map(safeName);
+  return parts.length ? parts.join(path.sep) : 'archivo';
+}
 function uniquePath(dir, name) {
   const { name: base, ext } = path.parse(name);
   for (let i = 0; ; i++) {
@@ -45,7 +53,11 @@ async function finish(part, dir, name, wanted, asUser) {
 }
 
 class FileTransfers extends EventEmitter {
-  /** accept({name,size}) -> bool|Promise<bool>; dir() -> carpeta de destino; asUser(fn) -> fn() con los permisos del usuario */
+  /**
+   * accept({ name, size, dest, req }) -> bool|Promise<bool>: dest, carpeta pedida por el otro lado (gestor de
+   * archivos); req, numero de la peticion de descarga a la que responde. dir() -> carpeta de destino por defecto.
+   * asUser(fn) -> fn() con los permisos del usuario.
+   */
   constructor(channel, { accept, dir, asUser = (fn) => fn() }) {
     super();
     this.ch = channel;
@@ -63,13 +75,14 @@ class FileTransfers extends EventEmitter {
     });
   }
 
-  async send(file) {
+  /** opts: { as: nombre o ruta relativa ("carpeta/a.txt"), dest: carpeta del otro equipo, req: peticion } */
+  async send(file, opts = {}) {
     const st = this.asUser(() => fs.statSync(file));
     if (!st.isFile()) throw new Error('not_a_file');
     const fid = this.next++;
-    const o = { fid, file, name: path.basename(file), size: st.size, sent: 0, acked: 0 };
+    const o = { fid, file, name: opts.as || path.basename(file), size: st.size, sent: 0, acked: 0 };
     this.out.set(fid, o);
-    this.ch.send({ t: 'f-offer', fid, name: o.name, size: o.size });
+    this.ch.send({ t: 'f-offer', fid, name: o.name, size: o.size, ...(opts.dest && { dest: String(opts.dest) }), ...(opts.req && { req: opts.req }) });
     this._emit(o, 'out', 'waiting');
     return fid;
   }
@@ -101,14 +114,15 @@ class FileTransfers extends EventEmitter {
       case 'f-offer': {
         const fid = m.fid, size = m.size;
         if (!Number.isInteger(fid) || this.in.has(fid) || !Number.isSafeInteger(size) || size < 0 || this.in.size > 50) return;
-        const f = { fid, name: safeName(m.name), size, got: 0, pending: Promise.resolve() };
+        const rel = safeRel(m.name), dest = typeof m.dest === 'string' && m.dest.length < 1000 ? m.dest : null;
+        const f = { fid, name: rel, base: path.basename(rel), size, got: 0, pending: Promise.resolve() };
         this.in.set(fid, f);
-        if (!(await this.accept({ name: f.name, size }))) { this.in.delete(fid); return this.ch.send({ t: 'f-reject', fid }); }
+        if (!(await this.accept({ name: f.name, size, dest, req: Number.isInteger(m.req) ? m.req : null }))) { this.in.delete(fid); return this.ch.send({ t: 'f-reject', fid }); }
         if (this.ch.closed || !this.in.has(fid)) return;
-        const dir = this.dir();
+        const dir = path.dirname(path.join(dest || this.dir(), rel));
         this.asUser(() => {
           fs.mkdirSync(dir, { recursive: true });
-          f.path = uniquePath(dir, f.name);
+          f.path = uniquePath(dir, f.base);
           f.fd = fs.openSync(f.path + '.part', 'wx');
         });
         this.ch.send({ t: 'f-accept', fid });
@@ -129,7 +143,7 @@ class FileTransfers extends EventEmitter {
         if (f.got !== f.size) return this._failIn(m.fid, 'size');
         fs.closeSync(f.fd);
         f.fd = null;
-        f.path = await finish(f.path + '.part', path.dirname(f.path), f.name, f.path, this.asUser);
+        f.path = await finish(f.path + '.part', path.dirname(f.path), path.basename(f.path), f.path, this.asUser);
         this.in.delete(m.fid);
         this.ch.send({ t: 'f-done', fid: m.fid });
         return this._emit(f, 'in', 'done');
@@ -182,4 +196,4 @@ class FileTransfers extends EventEmitter {
     this.emit('update', { key: dir + f.fid, dir, state, name: f.name, size: f.size, done: dir === 'in' ? f.got : f.acked, path: dir === 'in' && state === 'done' ? f.path : undefined });
   }
 }
-module.exports = { FileTransfers, safeName, uniquePath };
+module.exports = { FileTransfers, safeName, safeRel, uniquePath };
