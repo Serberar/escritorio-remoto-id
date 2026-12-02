@@ -159,6 +159,16 @@ async function launch(name, port) {
     if (!decoding) throw new Error('el sonido llega pero no se descodifica');
     step(`sonido del equipo remoto: ${packets} paquetes Opus recibidos y descodificados`);
 
+    // equipo sin sonido: si no se puede capturar, la imagen sigue y el visor avisa solo del sonido
+    const capWin = await until(() => (H.a.coreApp || H.a).windows().find((w) => w.url().endsWith('panel.html')), 'captura');
+    await capWin.evaluate(() => { const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = (c) => (c.audio ? Promise.reject(new Error('Could not start audio source')) : real(c)); });
+    await viewer.click('#sound'); await viewer.click('#sound'); // quitar y poner: se vuelve a pedir la captura con sonido
+    await until(async () => /no puede enviar su sonido/.test(await viewer.evaluate(() => (document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent))), 'aviso de sin sonido', 10000);
+    const f0 = await viewer.evaluate(() => { window.__f = 0; const d = document.getElementById('screen'); return d.width; });
+    await H.home.evaluate(() => { document.body.style.background = '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0'); });
+    await until(() => viewer.evaluate(() => !/capturar la pantalla/.test(document.getElementById('toast').textContent) && document.getElementById('screen').width > 100), 'imagen sin sonido', 5000);
+    step('equipo sin sonido: la imagen sigue (' + f0 + ' px de ancho) y solo se avisa del sonido');
+
     // pizarra: un trazo dibujado en el visor aparece en el otro equipo (ventanas transparentes por monitor)
     await viewer.click('#draw');
     const cb = await viewer.locator('#screen').boundingBox();

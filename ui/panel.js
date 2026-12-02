@@ -36,10 +36,17 @@ class Capture {
   async capture() {
     if (this.o.external) return new Promise((r) => { this.idleExternal = r; }); // imágenes del escritorio seguro, por fuera
     const part = this.o.part;
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: this.o.audio ? { mandatory: { chromeMediaSource: 'desktop' } } : false,
+    const ask = (audio) => navigator.mediaDevices.getUserMedia({
+      audio: audio ? { mandatory: { chromeMediaSource: 'desktop' } } : false,
       video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: this.o.sourceId, maxWidth: part ? part.w : this.p.w, maxHeight: part ? part.h : this.p.h, maxFrameRate: this.p.fps } },
     });
+    try { this.stream = await ask(this.o.audio); } catch (e) {
+      // Sin sonido disponible (sin dispositivo de salida, o el de Windows no deja): se sigue con la imagen sola.
+      if (!this.o.audio) throw e;
+      this.o.audio = false;
+      api.send('panel:error', this.o.sid, 'sonido: ' + e.message);
+      this.stream = await ask(false);
+    }
     if (!this.alive) return this.stream.getTracks().forEach((t) => t.stop());
     this.startAudio(this.stream);
     const [track] = this.stream.getVideoTracks();

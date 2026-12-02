@@ -232,7 +232,10 @@ class Core extends EventEmitter {
     ipcMain.on('panel:error', fromPanel((sid, msg) => {
       this.note('captura', msg);
       const s = hostS(sid);
-      if (s?.authorized) s.ch.send({ t: 'v-config', error: String(msg).slice(0, 200) });
+      if (!s?.authorized) return;
+      // Si falla solo el sonido, la imagen sigue: se avisa sin decir que falla la pantalla.
+      if (/^sonido:/.test(msg)) return s.ch.send({ t: 'notice', text: 'El equipo remoto no puede enviar su sonido (' + String(msg).slice(8, 160).trim() + '). La imagen sigue.' });
+      s.ch.send({ t: 'v-config', error: String(msg).slice(0, 200) });
     }));
   }
 
