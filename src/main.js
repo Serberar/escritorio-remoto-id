@@ -151,7 +151,12 @@ async function main() {
   if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Windows no permite usar el cifrado de esta cuenta. Cierra sesión y vuelve a entrar.');
   await cfg.init();
   // Hasta la 0.4.1 el nombre por defecto era el del PC ("desktop", "DESKTOP-AB12CD"...), que se repite mucho.
-  if (cfg.data.settings.name === os.hostname() && defaultName() !== os.hostname()) { cfg.data.settings.name = defaultName(); cfg.save(); }
+  // Se hace una sola vez: después, el nombre es el que se elija en Ajustes, sea cual sea.
+  if (!cfg.data.nameFromUser) {
+    if (cfg.data.settings.name === os.hostname()) cfg.data.settings.name = defaultName();
+    cfg.data.nameFromUser = true;
+    cfg.save();
+  }
   if (cfg.recovered) {
     cfg.audit('config_recovered', { msg: cfg.recovered });
     problems.set('config', cfg.recovered === 'copia' ? 'La configuración estaba dañada y se ha recuperado de la copia.' : 'La configuración estaba dañada y se ha empezado de cero. Revisa los ajustes.');

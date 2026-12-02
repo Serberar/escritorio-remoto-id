@@ -71,6 +71,7 @@ $('setform').onsubmit = async (e) => {
   $('setok').textContent = 'Guardado.';
   setTimeout(() => { $('setok').textContent = ''; }, 2500);
 };
+$('rename').onclick = () => { document.querySelector('nav [data-tab="t-set"]').click(); $('s-name').focus(); $('s-name').select(); };
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
   for (const x of document.querySelectorAll('nav button')) x.setAttribute('aria-current', x === b);
   for (const p of document.querySelectorAll('.tab')) p.hidden = p.id !== b.dataset.tab;
