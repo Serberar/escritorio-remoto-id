@@ -141,7 +141,7 @@ function shutdown() {
 // ---------------------------------------------------------------- arranque
 async function main() {
   cfg = new Config(app.getPath('userData'), safeStorage, {
-    settings: { name: os.hostname(), allowIncoming: true, internet: true, allowApproval: true, autostart: false, unattended: { control: true, clipboard: true, files: true } },
+    settings: { name: os.hostname(), allowIncoming: true, internet: true, allowApproval: true, autostart: true, unattended: { control: true, clipboard: true, files: true } },
   });
   // Sin cifrado disponible no se toca nada: se perderian la identidad y las claves.
   if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Windows no permite usar el cifrado de esta cuenta. Cierra sesión y vuelve a entrar.');
@@ -316,6 +316,12 @@ async function refreshScreens() {
     const d = displays.find((x) => String(x.id) === src.display_id) || displays[i] || displays[0];
     return { id: String(d.id), sourceId: src.id, primary: d.id === primary, rect: screen.dipToScreenRect(null, d.bounds), label: `Pantalla ${i + 1}` };
   }).sort((a, b) => b.primary - a.primary);
+  // Con varios monitores, la primera opción (y la de partida) es verlos todos juntos, colocados como están.
+  if (screens.length > 1) {
+    const x = Math.min(...screens.map((s) => s.rect.x)), y = Math.min(...screens.map((s) => s.rect.y));
+    const rect = { x, y, width: Math.max(...screens.map((s) => s.rect.x + s.rect.width)) - x, height: Math.max(...screens.map((s) => s.rect.y + s.rect.height)) - y };
+    screens.unshift({ id: 'all', label: 'Todas las pantallas', primary: false, rect, parts: screens.map((s) => ({ sourceId: s.sourceId, x: s.rect.x - x, y: s.rect.y - y, width: s.rect.width, height: s.rect.height })) });
+  }
   for (const s of server?.sessions.values() ?? []) {
     if (!s.authorized) continue;
     s.ch.send({ t: 'screens', screens: publicScreens() });
@@ -372,7 +378,7 @@ function startCapture(s) {
   if (!sc) return;
   s.video.screen = sc.id;
   s.screenRect = sc.rect;
-  toPanel('panel:start', { sid: s.sid, sourceId: sc.sourceId, width: sc.rect.width, height: sc.rect.height, quality: s.video.quality, codecs: s.video.codecs });
+  toPanel('panel:start', { sid: s.sid, sourceId: sc.sourceId, parts: sc.parts, width: sc.rect.width, height: sc.rect.height, quality: s.video.quality, codecs: s.video.codecs });
 }
 function pushPanel() {
   if (!panel || panel.isDestroyed()) return;
@@ -536,7 +542,10 @@ function openDownloads() { fs.mkdirSync(downloadsDir(), { recursive: true }); sh
 function homeState() {
   const peers = new Map(Object.values(cfg.data.contacts).map((c) => [c.id, { id: c.id, name: c.alias || c.name, host: c.host, last: c.last, online: false, saved: true }]));
   for (const p of discovery?.peers.values() ?? []) peers.set(p.id, { ...peers.get(p.id), id: p.id, name: cfg.data.contacts[p.id]?.alias || p.name, host: p.host, online: true, skew: p.skew });
-  const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i.family === 'IPv4' && !i.internal).map((i) => i.address);
+  // Sin adaptadores virtuales (WSL, Hyper-V, VPN...): solo despistan al decir "mi IP".
+  const all = Object.entries(os.networkInterfaces()).flatMap(([n, l]) => l.filter((i) => i.family === 'IPv4' && !i.internal).map((i) => ({ n, a: i.address })));
+  const real = all.filter((i) => !/vEthernet|Hyper-V|WSL|VirtualBox|VMware|Docker|Tailscale|ZeroTier|Hamachi|Radmin|Npcap|Loopback/i.test(i.n));
+  const ips = (real.length ? real : all).map((i) => i.a);
   return {
     brand, version: app.getVersion(), update: updater && { state: updater.state, version: updater.version }, id: identity.id, ips, port: livePort, problem: [...problems.values()].join(' ') || null,
     settings: cfg.data.settings, hasPassword: !!cfg.getSecret('password'), listening: !!server, internet: wan ? wan.state : 'off',

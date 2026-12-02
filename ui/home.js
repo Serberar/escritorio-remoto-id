@@ -19,9 +19,9 @@ function render(s) {
   $('myname').textContent = s.settings.name;
   $('myip').textContent = s.ips.join(', ') || 'sin red';
   $('state').textContent = s.listening ? 'Listo para recibir conexiones' : 'No recibe conexiones';
-  $('state').className = 'pill ' + (s.listening ? 'ok' : 'off');
+  $('state').className = s.listening ? 'ok' : 'off';
   $('net').textContent = { online: 'Accesible por internet', starting: 'Conectando a internet...', offline: 'Sin conexión por internet', off: 'Solo red local' }[s.internet] || '';
-  $('net').className = 'pill ' + (s.internet === 'online' ? 'ok' : 'off');
+  $('net').className = s.internet === 'online' ? 'ok' : s.internet === 'starting' ? 'wait' : 'off';
   $('problem').hidden = !s.problem;
   $('problem').textContent = s.problem || '';
   const q = $('filter').value.trim().toLowerCase();

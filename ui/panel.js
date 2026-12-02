@@ -29,6 +29,7 @@ class Capture {
     }
   }
   async capture() {
+    if (this.o.parts) return this.captureAll();
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: this.o.sourceId, maxWidth: this.p.w, maxHeight: this.p.h, maxFrameRate: this.p.fps } },
@@ -41,6 +42,44 @@ class Capture {
       if (done) return;
       await this.offer(value);
     }
+  }
+  /** Todos los monitores en una imagen, cada uno en su sitio. Se envía como mucho a la velocidad del ajuste de calidad. */
+  async captureAll() {
+    const { parts, width, height } = this.o, n = parts.length;
+    const k = Math.min(1, Math.min(4096, this.p.w * n) / width, Math.min(2304, this.p.h * n) / height);
+    const canvas = new OffscreenCanvas(Math.round(width * k) & ~1, Math.round(height * k) & ~1);
+    const g = canvas.getContext('2d', { alpha: false });
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    this.stream = new MediaStream();
+    for (const p of parts) {
+      const s = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: p.sourceId, maxWidth: Math.ceil(p.width * k), maxHeight: Math.ceil(p.height * k), maxFrameRate: this.p.fps } },
+      });
+      for (const t of s.getTracks()) this.stream.addTrack(t);
+      if (!this.alive) return;
+    }
+    let dirty = false, failed = null, ended = false;
+    this.stream.getVideoTracks().forEach((track, i) => {
+      const p = parts[i], reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
+      (async () => {
+        while (this.alive && !ended) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          g.drawImage(value, p.x * k, p.y * k, p.width * k, p.height * k);
+          value.close();
+          dirty = true;
+        }
+      })().catch((e) => { failed = e; }).finally(() => { ended = true; });
+    });
+    while (this.alive && !ended) {
+      await new Promise((r) => setTimeout(r, 1000 / this.p.fps));
+      if (!dirty) continue;
+      dirty = false;
+      await this.offer(new VideoFrame(canvas, { timestamp: Math.round(performance.now() * 1000) }));
+    }
+    if (failed) throw failed;
   }
   async offer(frame) {
     this.frames++;
