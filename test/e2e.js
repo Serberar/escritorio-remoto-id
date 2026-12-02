@@ -148,6 +148,29 @@ async function launch(name, port) {
     step('gestor de archivos: carpeta subida a la carpeta elegida; rutas relativas rechazadas');
     await fm.close();
 
+    // grabación: el visor graba a un .webm y el equipo controlado ve que se graba
+    await viewer.click('#rec');
+    await H.home.waitForSelector('.recflag:not([hidden])', { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 3000));
+    await viewer.click('#rec');
+    await H.home.waitForSelector('.recflag', { state: 'hidden', timeout: 5000 });
+    const recDir = path.join(tmp, 'vdl', require('../branding/branding.json').appName, 'Grabaciones');
+    const recFile = await until(() => { try { const f = fs.readdirSync(recDir).find((x) => x.endsWith('.webm')); return f && fs.statSync(path.join(recDir, f)).size > 10000 && path.join(recDir, f); } catch { return null; } }, 'grabación');
+    if (fs.readFileSync(recFile).subarray(0, 4).toString('hex') !== '1a45dfa3') throw new Error('la grabación no es un webm');
+    step(`grabación de la sesión: ${Math.round(fs.statSync(recFile).size / 1024)} KB, y el otro equipo ve el aviso`);
+
+    // teclado con traducción: el texto llega tal cual, también ñ, tildes y €
+    await H.home.click('nav [data-tab="t-home"]');
+    await H.a.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('home.html')); w.show(); w.focus(); });
+    await H.home.fill('#filter', '');
+    await H.home.focus('#filter');
+    await new Promise((r) => setTimeout(r, 400));
+    await viewer.evaluate(() => { document.getElementById('translate').checked = true; for (const ch of 'Año €') msg({ t: 'in', k: 'text', text: ch }); });
+    await until(async () => (await H.home.inputValue('#filter')) === 'Año €', 'texto traducido', 5000);
+    await H.home.fill('#filter', '');
+    await viewer.evaluate(() => { document.getElementById('translate').checked = false; });
+    step('teclado con traducción: "Año €" escrito tal cual');
+
     // cortar desde el host
     await panel.click('.danger');
     await until(async () => /cerró la sesión/.test(await viewer.textContent('#status')), 'corte del host');

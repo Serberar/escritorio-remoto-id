@@ -6,7 +6,7 @@ let st = null, loaded = false, drawn = '';
 
 const EVENTS = {
   session_start: 'Conexión recibida', session_end: 'Conexión terminada', rejected: 'Conexión rechazada', bad_password: 'Contraseña incorrecta',
-  handshake_failed: 'Conexión no completada', config_recovered: 'Configuración recuperada', secret_lost: 'Claves que Windows no pudo abrir', panel_lost: 'Sesión cortada: falló la captura de pantalla', outgoing: 'Te conectaste a', file_in: 'Archivo recibido', file_out: 'Archivo enviado',
+  handshake_failed: 'Conexión no completada', config_recovered: 'Configuración recuperada', secret_lost: 'Claves que Windows no pudo abrir', panel_lost: 'Sesión cortada: falló la captura de pantalla', outgoing: 'Te conectaste a', file_in: 'Archivo recibido', file_out: 'Archivo enviado', rec_start: 'Empezó a grabar la sesión', rec_end: 'Dejó de grabar la sesión', power: 'Orden al equipo',
 };
 function detail(a) {
   return [a.name && a.event.startsWith('file') ? a.name : a.name && `${a.name} (${fmt(a.peer || '')})`, a.ip?.replace('::ffff:', ''), a.internet && 'por internet',
@@ -43,7 +43,8 @@ function activeCard(s) {
   const node = el('section', { className: 'card session live' },
     el('div', { className: 'head' },
       el('div', {}, el('h2', { textContent: `${s.name} está conectado a este equipo` }),
-        el('p', { className: 'muted', textContent: `Desde las ${new Date(s.since).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })} · ID ${fmt(s.id)}${s.internet ? ' · por internet' : ''}` })),
+        el('p', { className: 'muted', textContent: `Desde las ${new Date(s.since).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })} · ID ${fmt(s.id)}${s.internet ? ' · por internet' : ''}` }),
+        el('p', { className: 'recflag err', textContent: 'Está grabando esta sesión en vídeo.', hidden: !s.rec })),
       el('div', { className: 'row' },
         el('button', { textContent: 'Enviar archivo', onclick: () => api.send('home:sendfile', s.sid) }),
         el('button', { className: 'danger', textContent: 'Desconectar', onclick: () => api.send('home:end', s.sid) }))),
@@ -57,6 +58,7 @@ function renderSessions(list = []) {
     const c = cards.get(s.sid);
     if (c && c.active === s.active) {
       if (s.active) for (const i of c.el.querySelectorAll('[data-perm]')) i.checked = s.perms[i.dataset.perm];
+      if (s.active) c.el.querySelector('.recflag').hidden = !s.rec;
       continue;
     }
     c?.el.remove();

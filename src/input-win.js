@@ -31,6 +31,14 @@ function keyInput(key, up) {
   b.writeUInt32LE((key.vk ? 0 : 0x8) | (key.e ? 0x1 : 0) | (up ? 0x2 : 0), 12);
   return b;
 }
+/** Un carácter tal cual (KEYEVENTF_UNICODE), sin depender de la distribución de teclado del equipo. */
+function unicodeInput(unit, up) {
+  const b = Buffer.alloc(SIZE);
+  b.writeUInt32LE(1, 0);
+  b.writeUInt16LE(unit, 10);
+  b.writeUInt32LE(0x4 | (up ? 0x2 : 0), 12);
+  return b;
+}
 function mouseInput({ dx = 0, dy = 0, data = 0, flags }) {
   const b = Buffer.alloc(SIZE);
   b.writeInt32LE(dx, 8);
@@ -65,6 +73,10 @@ class Injector {
       if (!key) return;
       if (m.down) st.keys.add(m.code); else st.keys.delete(m.code);
       this.n.send(keyInput(key, !m.down));
+    } else if (m.k === 'text') {
+      // Modo traducción: el texto escrito, carácter a carácter (máximo 32 por mensaje).
+      if (typeof m.text !== 'string' || !m.text || m.text.length > 32) return;
+      for (let i = 0; i < m.text.length; i++) { const u = m.text.charCodeAt(i); this.n.send(unicodeInput(u, false), unicodeInput(u, true)); }
     } else if (m.k === 'move') this._move(m, session);
     else if (m.k === 'btn') {
       const b = Number.isInteger(m.b) ? BUTTONS[m.b] : undefined;

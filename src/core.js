@@ -25,7 +25,7 @@ const { Updater, sha256File } = require('./updater');
 const { layoutAll } = require('./layout');
 
 const ROOT = path.join(__dirname, '..');
-const VMSG = new Set(['in', 'v-start', 'v-ack', 'v-key', 'v-quality', 'v-screen', 'chat', 'power', 'privacy']);
+const VMSG = new Set(['in', 'v-start', 'v-ack', 'v-key', 'v-quality', 'v-screen', 'chat', 'power', 'privacy', 'rec']);
 
 /** Nombre que ven los demás si no se cambia: el usuario de Windows y, si no se puede leer, el nombre del PC. */
 function defaultName() {
@@ -333,6 +333,7 @@ class Core extends EventEmitter {
     s.on('chat', (text) => this.emit('host-chat', { sid: s.sid, text }));
     s.on('power', (a) => this.power(s, a).catch((e) => { this.note('equipo ' + a, e); s.ch.send({ t: 'notice', text: 'El equipo remoto no pudo hacerlo (' + (e.message || e) + ').' }); }));
     s.on('privacy', (on) => this.setPrivacy(on ? s : null));
+    s.on('rec', (on) => { this.cfg.audit(on ? 'rec_start' : 'rec_end', { peer: s.peer.id, name: s.peer.name }); this.pushSessions(); });
     s.on('file', (u) => {
       this.emit('host-file', { sid: s.sid, ...u });
       if (u.state === 'done') this.cfg.audit('file_' + u.dir, { peer: s.peer.id, name: u.name, size: u.size });
@@ -374,7 +375,7 @@ class Core extends EventEmitter {
   }
   sessionList() {
     return [...(this.server?.sessions.values() ?? [])].filter((s) => s.authorized || this.asks.has(s.sid))
-      .map((s) => ({ sid: s.sid, id: s.peer.id, name: s.peer.name, ip: s.remoteAddress, internet: s.internet, active: s.authorized, perms: s.perms, since: s.since }));
+      .map((s) => ({ sid: s.sid, id: s.peer.id, name: s.peer.name, ip: s.remoteAddress, internet: s.internet, active: s.authorized, perms: s.perms, since: s.since, rec: !!s.recording }));
   }
   /** Cambian las peticiones o sesiones: la interfaz se actualiza y, si hay algo nuevo, se pone delante. */
   pushSessions() {

@@ -235,6 +235,22 @@ class UI {
     ipcMain.on('viewer:ask', fromViewer((v) => quiet(core.viewerAsk(v.vid))));
     ipcMain.on('viewer:password', fromViewer((v, pw) => quiet(core.viewerPassword(v.vid, String(pw)))));
     ipcMain.on('viewer:msg', fromViewer((v, m) => quiet(core.viewerMsg(v.vid, m))));
+    // Grabación: un archivo por grabación en Descargas\<programa>\Grabaciones, escrito como el usuario.
+    ipcMain.on('viewer:rec-start', fromViewer((v) => {
+      const dir = path.join(this.downloadsDir(), 'Grabaciones');
+      fs.mkdirSync(dir, { recursive: true });
+      const who = (v.win.peerName || 'sesion').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 60);
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
+      v.recFile = path.join(dir, `${who} ${stamp}.webm`);
+      v.recFd = fs.openSync(v.recFile, 'wx');
+    }));
+    ipcMain.on('viewer:rec-data', fromViewer((v, chunk) => { if (v.recFd != null && chunk?.length) fs.writeSync(v.recFd, Buffer.from(chunk)); }));
+    ipcMain.on('viewer:rec-end', fromViewer((v) => {
+      if (v.recFd == null) return;
+      fs.closeSync(v.recFd);
+      v.recFd = null;
+      v.win.webContents.send('viewer:event', { k: 'saved', file: v.recFile });
+    }));
     ipcMain.on('viewer:end', fromViewer((v) => v.win.close()));
     ipcMain.on('viewer:fullscreen', fromViewer((v) => v.win.setFullScreen(!v.win.isFullScreen())));
     ipcMain.on('viewer:folder', fromViewer(() => this.openDownloads()));

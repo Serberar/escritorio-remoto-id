@@ -110,6 +110,7 @@ const on = {
     if (e.data.on && !e.data.blocked) toast('Pantalla negra activada. No se pudo bloquear el ratón y el teclado del otro equipo.');
   },
   notice: (e) => toast(e.data.text),
+  saved: (e) => toast('Grabación guardada en ' + e.file),
   perms: (e) => { perms = e.data.perms; $('fileman').disabled = !perms.files; $('noctl').hidden = perms.control; $('file').disabled = !perms.files; },
   screens: (e) => {
     const cur = $('screens').value;
@@ -126,6 +127,7 @@ const on = {
   chat: (e) => { say('Remoto', e.text); $('side').hidden = false; layout(); },
   file: ({ u }) => fileRow(u),
   closed: (e) => {
+    stopRec();
     live = false;
     if (document.fullscreenElement) document.exitFullscreen();
     $('bar').hidden = true;
@@ -186,9 +188,15 @@ const held = new Set();
 function key(e, down) {
   if (!can() || document.activeElement !== canvas) return;
   e.preventDefault();
+  // Traducir: un carácter imprimible sin Ctrl/Alt/Windows viaja como texto, no como tecla.
+  if ($('translate').checked && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if (down) msg({ t: 'in', k: 'text', text: e.key });
+    return;
+  }
   if (down) held.add(e.code); else if (!held.delete(e.code)) return;
   msg({ t: 'in', k: 'key', code: e.code, down });
 }
+$('translate').onchange = () => { releaseAll(); canvas.focus(); };
 addEventListener('keydown', (e) => key(e, true));
 addEventListener('keyup', (e) => key(e, false));
 function releaseAll() { if (held.size || live) { held.clear(); msg({ t: 'in', k: 'release' }); } }
@@ -226,6 +234,29 @@ $('zoom').onchange = () => { const v = $('zoom').value; setZoom(v === 'fit' ? 'f
 $('viewonly').onchange = () => { viewOnly = $('viewonly').checked; releaseAll(); canvas.classList.toggle('watch', viewOnly); canvas.focus(); };
 $('file').onclick = () => api.send('viewer:files');
 $('fileman').onclick = () => api.send('viewer:fileman');
+// Grabación: el vídeo que se ve, a un .webm en Descargas (lo escribe la interfaz). El otro equipo lo ve en su tarjeta.
+let rec = null;
+function stopRec() {
+  if (!rec) return;
+  rec.stop();
+  rec = null;
+  $('rec').textContent = 'Grabar';
+  $('rec').classList.remove('danger');
+  msg({ t: 'rec', on: false });
+}
+$('rec').onclick = () => {
+  if (rec) return stopRec();
+  const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+  const r = new MediaRecorder(canvas.captureStream(15), { mimeType: type, videoBitsPerSecond: 4e6 });
+  api.send('viewer:rec-start');
+  r.ondataavailable = async (e) => { if (e.data.size) api.send('viewer:rec-data', new Uint8Array(await e.data.arrayBuffer())); };
+  r.onstop = () => setTimeout(() => api.send('viewer:rec-end'), 300); // tras el último trozo
+  r.start(1000);
+  rec = r;
+  $('rec').textContent = 'Parar grabación';
+  $('rec').classList.add('danger');
+  msg({ t: 'rec', on: true });
+};
 $('folder').onclick = () => api.send('viewer:folder');
 $('chat').onclick = () => { $('side').hidden = !$('side').hidden; layout(); };
 $('end').onclick = () => api.send('viewer:end');

@@ -88,6 +88,7 @@ class HostSession extends EventEmitter {
       // Control del equipo (bloquear, reiniciar...) y modo privacidad: solo con permiso de ratón y teclado.
       case 'power': if (this.perms.control && typeof m.a === 'string') this.emit('power', m.a); return;
       case 'privacy': if (this.perms.control) this.emit('privacy', !!m.on); return;
+      case 'rec': this.recording = !!m.on; this.emit('rec', this.recording); return;
       // Gestor de archivos: solo con permiso de archivos. Responde siempre con fs-r y el mismo rid.
       case 'fs-list': case 'fs-get': return this._fs(m);
       case 'v-start': case 'v-ack': case 'v-key': case 'v-quality': case 'v-screen': return this.emit('video', m);
