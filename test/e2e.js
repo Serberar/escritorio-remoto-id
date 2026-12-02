@@ -126,10 +126,6 @@ async function launch(name, port) {
     if (await H.a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.webContents.getURL().endsWith('panel.html') && w.isVisible()))) throw new Error('la ventana de captura no debe verse');
     step('contrasena correcta/incorrecta y aviso visible');
 
-    // calidad y medicion
-    await viewer.selectOption('#quality', 'sharp');
-    await until(() => viewer.evaluate((w) => document.getElementById('screen').width >= w, size[0]), 'cambio de calidad');
-    step('cambio de calidad: ' + (await viewer.evaluate(() => { const c = document.getElementById('screen'); return c.width + 'x' + c.height; })));
     console.log('E2E COMPLETO');
   } catch (e) {
     if (process.env.DBG) {

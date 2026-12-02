@@ -65,7 +65,7 @@ dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--c
 #side { width: 290px; background: var(--card); border-left: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 #side .log { flex: 1; } #files { max-height: 30%; overflow-y: auto; font-size: 13px; } #files p { margin: 0 0 4px; overflow-wrap: anywhere; }
 
-#keys { width: 128px; } #screens { max-width: 150px; }
+#keys { width: 92px; } #screens { max-width: 150px; }
 #sessions .card { margin-bottom: 14px; } .session h2 { margin: 0 0 2px; font-size: 17px; } .session .head { align-items: flex-start; gap: 12px; margin: 0 0 4px; }
 .session.ask { border: 2px solid #d97706; } .session.live { border-left: 4px solid var(--ok); }
 .perms { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0; } .session .log { max-height: 140px; margin: 8px 0; font-size: 14px; }

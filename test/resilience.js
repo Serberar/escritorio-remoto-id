@@ -267,7 +267,7 @@ const T = {
   async cambiosDeCalidad() {
     const H = await launch('h'), V = await launch('v');
     try {
-      const { viewer, panel } = await session(H, V);
+      const { viewer, capture } = await session(H, V);
       await showHome(H, true);
       await noise(H, 480, 270, 'position:fixed;inset:0;z-index:99;width:100%;height:100%', 8);
       await wait(1500);
@@ -275,15 +275,15 @@ const T = {
       await viewer.evaluate(() => { window.painted = 0; const d = ctx.drawImage.bind(ctx); ctx.drawImage = (...x) => { window.painted++; return d(...x); }; });
       let stuck = 0, worst = 0;
       for (let i = 0; i < 40; i++) {
-        await viewer.selectOption('#quality', ['sharp', 'balanced', 'fast'][i % 3]);
-        if (i % 4 === 0) await viewer.selectOption('#quality', 'balanced'); // dos cambios pegados
+        await viewer.evaluate((q) => msg({ t: 'v-quality', quality: q }), ['sharp', 'balanced', 'fast'][i % 3]); // ya no hay selector; el equipo controlado lo sigue admitiendo
+        if (i % 4 === 0) await viewer.evaluate(() => msg({ t: 'v-quality', quality: 'balanced' })); // dos cambios pegados
         await wait(400);
         const n = await viewer.evaluate(() => window.painted), t = Date.now();
         const ok = await until(() => viewer.evaluate((n) => window.painted > n + 2, n), 'imagen', 5000).catch(() => false);
         worst = Math.max(worst, Date.now() - t);
         if (!ok) {
           stuck++;
-          console.log('        cambio', i, await viewer.evaluate(() => JSON.stringify({ conf, waitKey, dec: dec?.state, q: dec?.decodeQueueSize })), await panel.evaluate(() => JSON.stringify([...caps.values()].map((c) => ({ q: c.o.quality, sent: c.sent, acked: c.acked, frames: c.frames, enc: c.enc?.state, key: c.needKey, pend: !!c.pending })))));
+          console.log('        cambio', i, await viewer.evaluate(() => JSON.stringify({ conf, waitKey, dec: dec?.state, q: dec?.decodeQueueSize })), await capture.evaluate(() => JSON.stringify([...caps.values()].map((c) => ({ q: c.o.quality, sent: c.sent, acked: c.acked, frames: c.frames, enc: c.enc?.state, key: c.needKey, pend: !!c.pending })))));
         }
       }
       out('40 cambios de calidad seguidos', stuck > 0, stuck + ' congelaciones; la peor espera de imagen nueva, ' + worst + ' ms');
@@ -300,7 +300,7 @@ const T = {
       const h0 = await mem(H), v0 = await mem(V);
       for (let i = 0; i < min * 2; i++) {
         await wait(30000);
-        if (i % 2) await viewer.selectOption('#quality', i % 4 === 1 ? 'sharp' : 'balanced');
+        if (i % 2) await viewer.evaluate((q) => msg({ t: 'v-quality', quality: q }), i % 4 === 1 ? 'sharp' : 'balanced');
         console.log(`        ${((i + 1) / 2).toFixed(1)} min  host ${(await mem(H)).toFixed(0)} MB  visor ${(await mem(V)).toFixed(0)} MB  ${await viewer.textContent('#stats')}`);
       }
       const h1 = await mem(H), v1 = await mem(V);

@@ -6,10 +6,9 @@
 <header id="bar" hidden>
   <select id="screens" aria-label="Pantalla"></select>
   <select id="zoom" aria-label="Zoom" title="También con Ctrl + rueda del ratón"><option value="fit">Ajustar</option><option value="1">100 %</option><option value="1.5">150 %</option><option value="2">200 %</option><option value="custom" hidden></option></select>
-  <select id="quality" aria-label="Calidad"><option value="sharp">Máxima nitidez</option><option value="balanced" selected>Equilibrado</option><option value="fast">Conexión lenta</option></select>
-  <select id="keys" aria-label="Enviar teclas"><option value="">Enviar teclas</option><option value="MetaLeft">Windows</option><option value="AltLeft+Tab">Alt+Tab</option><option value="AltLeft+F4">Alt+F4</option><option value="ControlLeft+ShiftLeft+Escape">Administrador de tareas</option><option value="MetaLeft+KeyD">Mostrar escritorio</option><option value="MetaLeft+KeyE">Explorador</option><option value="MetaLeft+KeyR">Ejecutar</option></select>
+  <select id="keys" aria-label="Atajos de teclado" title="Envía al otro equipo combinaciones que este equipo se quedaría"><option value="">Atajos</option><option value="MetaLeft">Windows · Menú Inicio</option><option value="AltLeft+Tab">Alt + Tab · Cambiar de ventana</option><option value="AltLeft+F4">Alt + F4 · Cerrar ventana</option><option value="MetaLeft+KeyD">Windows + D · Mostrar escritorio</option><option value="MetaLeft+KeyE">Windows + E · Explorador</option><option value="MetaLeft+KeyR">Windows + R · Ejecutar</option><option value="MetaLeft+KeyI">Windows + I · Configuración</option><option value="MetaLeft+ShiftLeft+KeyS">Windows + Mayús + S · Recorte</option><option value="ControlLeft+ShiftLeft+Escape">Ctrl + Mayús + Esc · Administrador de tareas</option></select>
   <button id="file">Enviar archivo</button><button id="folder">Recibidos</button><button id="chat">Chat</button>
-  <label class="chk"><input type="checkbox" id="viewonly"> Solo ver</label>
+  <label class="chk" title="Mirar sin controlar: no se envían el ratón ni el teclado"><input type="checkbox" id="viewonly"> Solo ver</label>
   <span id="noctl" class="pill off" hidden>Sin permiso de control</span>
   <span id="stats" class="muted"></span>
   <button id="full">Pantalla completa</button><button id="end" class="danger">Desconectar</button>

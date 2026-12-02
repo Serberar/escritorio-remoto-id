@@ -95,7 +95,7 @@ const on = {
     on.screens({ data: e });
     const codecs = [];
     for (const codec of CODECS) if ((await VideoDecoder.isConfigSupported({ codec, optimizeForLatency: true }).catch(() => ({}))).supported) codecs.push(codec);
-    msg({ t: 'v-start', codecs, quality: $('quality').value });
+    msg({ t: 'v-start', codecs, quality: 'balanced' });
     canvas.focus();
   },
   perms: (e) => { perms = e.data.perms; $('noctl').hidden = perms.control; $('file').disabled = !perms.files; },
@@ -174,7 +174,6 @@ $('keys').onchange = () => { const v = $('keys').value; $('keys').value = ''; if
 // ---------------------------------------------------------------- barra
 $('screens').onchange = () => { msg({ t: 'v-screen', id: $('screens').value }); canvas.focus(); };
 $('zoom').onchange = () => { const v = $('zoom').value; setZoom(v === 'fit' ? 'fit' : Number(v)); canvas.focus(); };
-$('quality').onchange = () => { msg({ t: 'v-quality', quality: $('quality').value }); canvas.focus(); };
 $('viewonly').onchange = () => { viewOnly = $('viewonly').checked; releaseAll(); canvas.classList.toggle('watch', viewOnly); canvas.focus(); };
 $('file').onclick = () => api.send('viewer:files');
 $('folder').onclick = () => api.send('viewer:folder');
