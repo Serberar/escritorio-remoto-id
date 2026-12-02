@@ -39,6 +39,8 @@ const step = (ok, text) => { if (!ok) failed++; console.log((ok ? 'ok  ' : 'MAL 
     console.log('Pulsa Aceptar en la ventana de Escritorio Remoto ID y no toques nada hasta el final.');
     if (!(await until(() => viewer.evaluate(() => !document.getElementById('bar').hidden), 120000))) throw new Error('no se aceptó: ' + await viewer.textContent('#status'));
     const dims = () => viewer.evaluate(() => [canvas.width, canvas.height]);
+    // Se trabaja con "Todas las pantallas" (por defecto se ve solo el principal).
+    if (await viewer.evaluate(() => [...document.getElementById('screens').options].some((o) => o.value === 'all'))) { await viewer.selectOption('#screens', 'all'); await wait(1500); }
     const normal = await until(async () => { const d = await dims(); return d[0] > 100 ? d : null; }, 15000);
     const shot = async (name) => {
       if (!shots) return;

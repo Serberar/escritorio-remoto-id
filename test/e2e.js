@@ -60,8 +60,8 @@ async function launch(name, port) {
     await viewer.waitForSelector('#bar:not([hidden])');
     step('aprobacion en pantalla');
     const size = await until(() => viewer.evaluate(() => { const c = document.getElementById('screen'); return c.width > 100 ? [c.width, c.height] : null; }), 'video');
-    const varied = await viewer.evaluate(() => { const c = document.getElementById('screen'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; const s = new Set(); for (let i = 0; i < d.length; i += 4 * 997) s.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); return s.size; });
-    if (varied < 5) throw new Error('imagen uniforme');
+    // Con varios monitores el lienzo se prepara en negro y cada vídeo llega por su lado: se espera a que haya imagen.
+    const varied = await until(() => viewer.evaluate(() => { const c = document.getElementById('screen'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; const s = new Set(); for (let i = 0; i < d.length; i += 4 * 997) s.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]); return s.size >= 5 ? s.size : null; }), 'imagen', 10000).catch(() => { throw new Error('imagen uniforme'); });
     const codec = await viewer.evaluate('conf.codec');
     step(`video ${size.join('x')} con ${codec}, ${varied} colores muestreados`);
     if (shots) { await viewer.evaluate(() => { canvas.style.visibility = 'hidden'; }); await viewer.screenshot({ path: path.join(shots, 'viewer.png') }); await viewer.evaluate(() => { canvas.style.visibility = ''; }); }
@@ -174,12 +174,14 @@ async function launch(name, port) {
     step(`pizarra: ${pts} puntos del trazo llegan al otro equipo y se borran al salir`);
 
     // grabación: opción desactivada por defecto; al activarla aparece el botón, y el equipo controlado ve que se graba
-    if (await viewer.isVisible('#rec')) throw new Error('el botón Grabar debe venir oculto');
+    if (!(await viewer.$eval('#rec', (x) => x.hidden))) throw new Error('el botón Grabar debe venir oculto');
     await V.a.evaluate(() => { const c = global.rdCore; c.cfg.data.settings.recording = true; c.changed(); });
-    await viewer.waitForSelector('#rec:not([hidden])', { timeout: 5000 });
+    await until(() => viewer.$eval('#rec', (x) => !x.hidden), 'botón Grabar', 5000);
+    await viewer.evaluate(() => { document.getElementById('more').open = true; }); // está en el menú Más
     await viewer.click('#rec');
     await H.home.waitForSelector('.recflag:not([hidden])', { timeout: 5000 });
     await new Promise((r) => setTimeout(r, 3000));
+    await viewer.evaluate(() => { document.getElementById('more').open = true; });
     await viewer.click('#rec');
     await H.home.waitForSelector('.recflag', { state: 'hidden', timeout: 5000 });
     const recDir = path.join(tmp, 'vdl', require('../branding/branding.json').appName, 'Grabaciones');

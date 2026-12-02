@@ -24,10 +24,43 @@ function newDecoder() {
   dec = d;
   d.configure({ codec: conf.codec, optimizeForLatency: true });
 }
+/**
+ * Varios monitores: un vídeo por monitor, cada uno con su descodificador, pintado en su sitio de la imagen (igualados
+ * de tamaño por el otro equipo). parts[i] = { x, y, w, h, codec, dec, waitKey }.
+ */
+let parts = [];
+function partConfig(c) {
+  if (canvas.width !== c.total.w || canvas.height !== c.total.h) {
+    canvas.width = c.total.w; canvas.height = c.total.h;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    layout();
+  }
+  if (dec && dec.state !== 'closed') dec.close();
+  dec = null;
+  const i = c.part.i, old = parts[i];
+  if (old?.dec && old.dec.state !== 'closed') old.dec.close();
+  const p = parts[i] = { ...c.part, codec: c.codec, waitKey: true };
+  const d = p.dec = new VideoDecoder({
+    output: (f) => { if (p.dec === d) { ctx.drawImage(f, p.x, p.y, p.w, p.h); frames++; } f.close(); },
+    error: () => { if (p.dec === d) { partConfig(c); msg({ t: 'v-key' }); } },
+  });
+  d.configure({ codec: c.codec, optimizeForLatency: true });
+  parts.length = c.part.n;
+}
+function dropParts() { for (const p of parts) if (p?.dec && p.dec.state !== 'closed') p.dec.close(); parts = []; }
 api.on('viewer:frame', (buf) => {
   const u = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  const seq = new DataView(u.buffer, u.byteOffset).getUint32(1), key = u[0] === 1;
+  const seq = new DataView(u.buffer, u.byteOffset).getUint32(1), key = (u[0] & 1) === 1, part = u[0] >> 1;
   bytes += u.byteLength;
+  if (part) { // uno de varios monitores
+    const p = parts[part - 1];
+    if (!p?.dec || p.dec.state !== 'configured') return msg({ t: 'v-ack', seq });
+    if (p.waitKey && !key) return msg({ t: 'v-ack', seq });
+    p.waitKey = false; waitKey = false;
+    try { p.dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: seq * 1000, data: u.subarray(5) })); } catch { p.waitKey = true; msg({ t: 'v-ack', seq }); msg({ t: 'v-key' }); return; }
+    const ackP = () => (p.dec && p.dec.decodeQueueSize > 3 ? setTimeout(ackP, 15) : msg({ t: 'v-ack', seq }));
+    return ackP();
+  }
   if (!conf || !dec) return;
   if (waitKey && !key) { msg({ t: 'v-ack', seq }); return; }
   waitKey = false;
@@ -65,7 +98,7 @@ function setZoom(z, x, y) {
 }
 new ResizeObserver(layout).observe($('stage'));
 setInterval(() => {
-  if (live) $('stats').textContent = `${frames} fps · ${((bytes * 8) / 1e6).toFixed(1)} Mbps`;
+  if (live) $('stats').textContent = `${Math.round(frames / (parts.length || 1))} fps · ${((bytes * 8) / 1e6).toFixed(1)} Mbps`; // por monitor
   frames = bytes = 0;
 }, 1000);
 
@@ -192,7 +225,7 @@ const on = {
   granted: async (e) => {
     live = true;
     $('overlay').hidden = true;
-    $('bar').hidden = false;
+    $('bar').hidden = barHidden; $('showbar').hidden = !barHidden;
     $('pw').value = '';
     on.perms({ data: e });
     on.screens({ data: e });
@@ -226,6 +259,8 @@ const on = {
     if (e.data.error) { toast('El equipo remoto no puede capturar la pantalla: ' + e.data.error); return; }
     if (!CODECS.includes(e.data.codec)) return;
     conf = e.data;
+    if (e.data.part) return partConfig(e.data); // varios monitores
+    dropParts();
     newDecoder();
   },
   chat: (e) => { say('Remoto', e.text); $('side').hidden = false; layout(); },
@@ -234,8 +269,9 @@ const on = {
     stopRec();
     live = false;
     if (document.fullscreenElement) document.exitFullscreen();
-    $('bar').hidden = true;
+    $('bar').hidden = true; $('showbar').hidden = true;
     if (dec && dec.state !== 'closed') dec.close();
+    dropParts();
     dec = conf = null;
     overlay(e.text, { again: true });
   },
@@ -339,6 +375,19 @@ $('zoom').onchange = () => { const v = $('zoom').value; setZoom(v === 'fit' ? 'f
 $('viewonly').onchange = () => { viewOnly = $('viewonly').checked; releaseAll(); canvas.classList.toggle('watch', viewOnly); canvas.focus(); };
 $('file').onclick = () => api.send('viewer:files');
 $('fileman').onclick = () => api.send('viewer:fileman');
+// Barra: se puede ocultar para ver más pantalla; queda una pestaña arriba para volver a mostrarla.
+let barHidden = false;
+function setBar(hidden) {
+  barHidden = hidden;
+  $('bar').hidden = hidden || !live;
+  $('showbar').hidden = !hidden || !live;
+  layout();
+  canvas.focus();
+}
+$('hidebar').onclick = () => setBar(true);
+$('showbar').onclick = () => setBar(false);
+// El menú Más se cierra al elegir algo o al hacer clic fuera.
+document.addEventListener('click', (e) => { const m = $('more'); if (m.open && (!m.contains(e.target) || e.target.closest('.pop button'))) m.open = false; });
 // Grabación: el vídeo que se ve, a un .webm en Descargas (lo escribe la interfaz). El otro equipo lo ve en su tarjeta.
 let rec = null;
 function stopRec() {

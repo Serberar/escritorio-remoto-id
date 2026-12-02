@@ -8,10 +8,15 @@ const PRESET = {
 const WINDOW = 6, MIN_RATE = 600e3;
 
 class Capture {
+  /**
+   * o.part (con varios monitores): este es uno de ellos, con su sitio en la imagen que compone el visor; comparte
+   * con los demás la numeración de las imágenes (o.shared) para confirmar y controlar el ritmo.
+   */
   constructor(o) {
     this.o = o;
     this.p = PRESET[o.quality] || PRESET.balanced;
-    this.rate = this.p.max / 2;
+    this.max = this.p.max / (o.part ? o.part.n : 1);
+    this.rate = this.max / 2;
     this.sent = 0; this.acked = 0; this.frames = 0; this.held = 0;
     this.needKey = true;
     this.bad = new Set();
@@ -24,18 +29,19 @@ class Capture {
       try { await this.capture(); } catch (e) {
         if (!this.alive) return;
         api.send('panel:error', this.o.sid, 'captura: ' + e.message);
-      } finally { this.stream?.getTracks().forEach((t) => t.stop()); }
+      } finally { this.stream?.getTracks().forEach((t) => t.stop()); this.audio?.stop(); this.audio = null; }
       await new Promise((r) => setTimeout(r, 1500));
     }
   }
   async capture() {
     if (this.o.external) return new Promise((r) => { this.idleExternal = r; }); // imágenes del escritorio seguro, por fuera
-    if (this.o.parts) return this.captureAll();
+    const part = this.o.part;
     this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: this.o.sourceId, maxWidth: this.p.w, maxHeight: this.p.h, maxFrameRate: this.p.fps } },
+      audio: this.o.audio ? { mandatory: { chromeMediaSource: 'desktop' } } : false,
+      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: this.o.sourceId, maxWidth: part ? part.w : this.p.w, maxHeight: part ? part.h : this.p.h, maxFrameRate: this.p.fps } },
     });
     if (!this.alive) return this.stream.getTracks().forEach((t) => t.stop());
+    this.startAudio(this.stream);
     const [track] = this.stream.getVideoTracks();
     const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
     while (this.alive) {
@@ -44,43 +50,12 @@ class Capture {
       await this.offer(value);
     }
   }
-  /** Todos los monitores en una imagen, cada uno en su sitio. Se envía como mucho a la velocidad del ajuste de calidad. */
-  async captureAll() {
-    const { parts, width, height } = this.o, n = parts.length;
-    const k = Math.min(1, Math.min(4096, this.p.w * n) / width, Math.min(2304, this.p.h * n) / height);
-    const canvas = new OffscreenCanvas(Math.round(width * k) & ~1, Math.round(height * k) & ~1);
-    const g = canvas.getContext('2d', { alpha: false });
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, canvas.width, canvas.height);
-    this.stream = new MediaStream();
-    for (const p of parts) {
-      const s = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: p.sourceId, maxWidth: Math.ceil(p.width * k), maxHeight: Math.ceil(p.height * k), maxFrameRate: this.p.fps } },
-      });
-      for (const t of s.getTracks()) this.stream.addTrack(t);
-      if (!this.alive) return;
-    }
-    let dirty = false, failed = null, ended = false;
-    this.stream.getVideoTracks().forEach((track, i) => {
-      const p = parts[i], reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
-      (async () => {
-        while (this.alive && !ended) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          g.drawImage(value, p.x * k, p.y * k, p.width * k, p.height * k);
-          value.close();
-          dirty = true;
-        }
-      })().catch((e) => { failed = e; }).finally(() => { ended = true; });
-    });
-    while (this.alive && !ended) {
-      await new Promise((r) => setTimeout(r, 1000 / this.p.fps));
-      if (!dirty) continue;
-      dirty = false;
-      await this.offer(new VideoFrame(canvas, { timestamp: Math.round(performance.now() * 1000) }));
-    }
-    if (failed) throw failed;
+  /** Sonido del sistema que viene en la misma captura que el vídeo. */
+  startAudio(stream) {
+    const [track] = stream.getAudioTracks();
+    if (!track) return;
+    this.audio?.stop();
+    this.audio = new AudioPipe(this.o.sid, track);
   }
   /** Imagen del escritorio seguro, que llega del núcleo en BGRA. */
   external(w, h, buf) {
@@ -145,15 +120,18 @@ class Capture {
       enc.configure(conf);
       this.enc = enc; this.conf = conf; this.w = w; this.h = h;
       this.needKey = true;
-      api.send('panel:config', this.o.sid, { codec: c.codec, w, h });
+      const part = this.o.part;
+      api.send('panel:config', this.o.sid, { codec: c.codec, w, h, ...(part && { part: { i: part.i, n: part.n, x: part.x, y: part.y, w: part.w, h: part.h }, total: { w: part.tw, h: part.th } }) });
       return;
     }
     throw new Error('No hay códec de vídeo compatible');
   }
   out(chunk) {
     const buf = new Uint8Array(5 + chunk.byteLength);
-    buf[0] = chunk.type === 'key' ? 1 : 0;
-    new DataView(buf.buffer).setUint32(1, ++this.sent);
+    // Primer byte: bit 0, imagen clave; el resto, el monitor (0 = imagen única, 1.. = monitor 1..).
+    buf[0] = (chunk.type === 'key' ? 1 : 0) | ((this.o.part ? this.o.part.i + 1 : 0) << 1);
+    this.sent = this.o.shared ? ++this.o.shared.n : this.sent + 1;
+    new DataView(buf.buffer).setUint32(1, this.sent);
     chunk.copyTo(buf.subarray(5));
     api.send('panel:frame', this.o.sid, buf);
   }
@@ -166,7 +144,7 @@ class Capture {
     if (!this.enc || this.enc.state !== 'configured' || this.frames < 5) { this.frames = this.held = 0; return; }
     const r = this.held / this.frames;
     this.frames = this.held = 0;
-    const next = r > 0.3 ? Math.max(MIN_RATE, this.rate * 0.7) : r < 0.05 ? Math.min(this.p.max, this.rate * 1.2) : this.rate;
+    const next = r > 0.3 ? Math.max(MIN_RATE, this.rate * 0.7) : r < 0.05 ? Math.min(this.max, this.rate * 1.2) : this.rate;
     if (Math.abs(next - this.rate) / this.rate < 0.05) return;
     this.rate = next;
     this.conf.bitrate = Math.round(next);
@@ -175,6 +153,7 @@ class Capture {
   stop() {
     this.alive = false;
     this.idleExternal?.();
+    this.audio?.stop();
     clearInterval(this.tick);
     clearTimeout(this.idle);
     this.stream?.getTracks().forEach((t) => t.stop());
@@ -184,23 +163,19 @@ class Capture {
   }
 }
 
-/** Sonido del sistema (lo que suena en el equipo), en Opus. Uno por sesión que lo pida. */
-class AudioCapture {
-  constructor(sid, sourceId) { this.sid = sid; this.sourceId = sourceId; this.alive = true; this.run(); }
+/**
+ * Sonido del sistema (lo que suena en el equipo), en Opus. La pista sale de la misma captura que el vídeo: pedir una
+ * segunda captura solo para el sonido hacía que Chromium compartiera el dispositivo y el vídeo se hundiera.
+ */
+class AudioPipe {
+  constructor(sid, track) { this.sid = sid; this.track = track; this.alive = true; this.run(); }
   async run() {
     try {
-      // Chromium solo da el sonido del sistema junto con una captura de pantalla: se pide pequeña y se para.
-      const s = this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { mandatory: { chromeMediaSource: 'desktop' } },
-        video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: this.sourceId, maxWidth: 160, maxHeight: 120, maxFrameRate: 1 } },
-      });
-      s.getVideoTracks().forEach((t) => t.stop());
-      const [track] = s.getAudioTracks();
-      if (!track || !this.alive) return this.stop();
-      const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
+      const reader = new MediaStreamTrackProcessor({ track: this.track }).readable.getReader();
       while (this.alive) {
         const { value, done } = await reader.read();
         if (done) break;
+        if (!this.alive) { value.close(); break; }
         if (!this.enc) {
           this.enc = new AudioEncoder({
             output: (chunk) => { const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); api.send('panel:audio', this.sid, b); },
@@ -216,25 +191,47 @@ class AudioCapture {
   }
   stop() {
     this.alive = false;
-    this.stream?.getTracks().forEach((t) => t.stop());
+    try { this.track.stop(); } catch { /* ya parada */ }
     if (this.enc && this.enc.state !== 'closed') this.enc.close();
   }
 }
-const audios = new Map();
-api.on('panel:audio-start', ({ sid, sourceId }) => { audios.get(sid)?.stop(); audios.set(sid, new AudioCapture(sid, sourceId)); });
-api.on('panel:audio-stop', ({ sid }) => { audios.get(sid)?.stop(); audios.delete(sid); });
+
+/**
+ * Varios monitores: cada uno con su captura y su codificador (la vía rápida, directa de la captura). El visor los
+ * coloca en su imagen. Juntarlos aquí en un lienzo obligaba a una conversión lenta y el vídeo bajaba a 7 img/s.
+ */
+class Multi {
+  constructor(o) {
+    const p = PRESET[o.quality] || PRESET.balanced, n = o.parts.length;
+    // Tope del conjunto: lo de siempre por monitor, y en total como mucho 3840 de ancho.
+    const k = Math.min(1, Math.min(3840, p.w * n) / o.width, p.h / Math.max(...o.parts.map((x) => x.height)));
+    const tw = Math.round(o.width * k) & ~1, th = Math.round(o.height * k) & ~1;
+    this.shared = { n: 0 };
+    this.children = o.parts.map((x, i) => new Capture({
+      ...o, parts: undefined, sourceId: x.sourceId, audio: o.audio && i === 0, shared: this.shared,
+      part: { i, n, x: Math.round(x.x * k), y: Math.round(x.y * k), w: Math.max(2, Math.round(x.width * k) & ~1), h: Math.max(2, Math.round(x.height * k) & ~1), tw, th },
+    }));
+  }
+  get sent() { return this.shared.n; }
+  /** Sigue la numeración de la captura anterior, para que el visor no se confunda al cambiar. */
+  resume(n) { this.shared.n = n; for (const c of this.children) c.sent = c.acked = n; }
+  ack(seq) { for (const c of this.children) c.ack(seq); }
+  key() { for (const c of this.children) c.key(); }
+  external() {}
+  stop() { for (const c of this.children) c.stop(); }
+}
 
 const caps = new Map();
 api.on('panel:start', (o) => {
   const old = caps.get(o.sid);
-  const c = new Capture(o);
-  if (old) { c.sent = c.acked = old.sent; old.stop(); }
+  const c = o.parts ? new Multi(o) : new Capture(o);
+  if (old) { if (c.resume) c.resume(old.sent); else c.sent = c.acked = old.sent; old.stop(); }
   caps.set(o.sid, c);
 });
 api.on('panel:extframe', ({ sid, w, h, buf }) => caps.get(sid)?.external(w, h, buf));
 api.on('panel:ack', ({ sid, seq }) => caps.get(sid)?.ack(seq));
 api.on('panel:key', ({ sid }) => caps.get(sid)?.key());
-api.on('panel:stop', ({ sid }) => { caps.get(sid)?.stop(); caps.delete(sid); audios.get(sid)?.stop(); audios.delete(sid); });
+api.on('panel:stop', ({ sid }) => { caps.get(sid)?.stop(); caps.delete(sid); });
 
 setInterval(() => api.send('panel:beat'), 2000);
 api.send('panel:ready');

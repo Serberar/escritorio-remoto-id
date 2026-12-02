@@ -1,6 +1,6 @@
 {
   "name": "escritorio-remoto-id",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "Escritorio remoto por ID, directo y sin servidor",
   "private": true,
   "main": "src/main.js",

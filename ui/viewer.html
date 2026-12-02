@@ -6,20 +6,30 @@
 <header id="bar" hidden>
   <select id="screens" aria-label="Pantalla"></select>
   <select id="zoom" aria-label="Zoom" title="También con Ctrl + rueda del ratón"><option value="fit">Ajustar</option><option value="1">100 %</option><option value="1.5">150 %</option><option value="2">200 %</option><option value="custom" hidden></option></select>
+  <span class="sep"></span>
+  <button id="fileman" title="Gestor de archivos: navegar por el otro equipo, descargar y subir archivos o carpetas">Archivos</button>
+  <button id="chat" title="Mensajes con la persona del otro equipo">Chat</button>
+  <button id="draw" title="Pizarra: dibujar sobre la pantalla del otro equipo para señalar algo. Los trazos se borran solos.">Pizarra</button>
+  <button id="sound" title="Oír lo que suena en el otro equipo">Sonido: sí</button>
   <select id="keys" aria-label="Atajos de teclado" title="Envía al otro equipo combinaciones que este equipo se quedaría"><option value="">Atajos</option><option value="MetaLeft">Windows · Menú Inicio</option><option value="AltLeft+Tab">Alt + Tab · Cambiar de ventana</option><option value="AltLeft+F4">Alt + F4 · Cerrar ventana</option><option value="MetaLeft+KeyD">Windows + D · Mostrar escritorio</option><option value="MetaLeft+KeyE">Windows + E · Explorador</option><option value="MetaLeft+KeyR">Windows + R · Ejecutar</option><option value="MetaLeft+KeyI">Windows + I · Configuración</option><option value="MetaLeft+ShiftLeft+KeyS">Windows + Mayús + S · Recorte</option><option value="ControlLeft+ShiftLeft+Escape">Ctrl + Mayús + Esc · Administrador de tareas</option><option value="SAS">Ctrl + Alt + Supr · Seguridad de Windows</option></select>
   <select id="power" aria-label="Equipo" hidden><option value="">Equipo</option><option value="lock">Bloquear</option><option value="logoff">Cerrar sesión</option><option value="restart">Reiniciar</option><option value="safemode">Reiniciar en modo seguro con red</option><option value="shutdown">Apagar</option></select>
-  <label class="chk" id="privacyBox" hidden title="Pantalla en negro y ratón y teclado bloqueados para quien está delante del otro equipo; tú sigues viendo y controlando"><input type="checkbox" id="privacy"> Pantalla negra</label>
-  <button id="fileman" title="Navegar por las carpetas del otro equipo, descargar y subir archivos o carpetas">Archivos</button>
-  <button id="file">Enviar archivo</button><button id="folder">Recibidos</button><button id="chat">Chat</button>
-  <label class="chk" title="Mirar sin controlar: no se envían el ratón ni el teclado"><input type="checkbox" id="viewonly"> Solo ver</label>
-  <label class="chk" title="Para equipos con distinta distribución de teclado: se envía la letra que escribes, no la posición de la tecla"><input type="checkbox" id="translate"> Traducir teclado</label>
-  <button id="sound" title="Oír lo que suena en el otro equipo">Sonido: sí</button>
-  <button id="draw" title="Dibujar sobre la pantalla del otro equipo para señalar algo. Los trazos se borran solos a los pocos segundos.">Pizarra</button>
-  <button id="rec" hidden title="Grabar la sesión en vídeo en tu carpeta de Descargas. El otro equipo ve que se está grabando.">Grabar</button>
-  <span id="noctl" class="pill off" hidden>Sin permiso de control</span>
+  <details id="more" class="menu"><summary title="Más opciones">Más</summary>
+    <div class="pop">
+      <button id="file">Enviar archivo...</button>
+      <button id="folder">Abrir archivos recibidos</button>
+      <button id="rec" hidden title="Grabar la sesión en vídeo en tu carpeta de Descargas. El otro equipo ve que se está grabando.">Grabar</button>
+      <label class="chk" title="Mirar sin controlar: no se envían el ratón ni el teclado"><input type="checkbox" id="viewonly"> Solo ver</label>
+      <label class="chk" title="Para equipos con distinta distribución de teclado: se envía la letra que escribes, no la posición de la tecla"><input type="checkbox" id="translate"> Traducir teclado</label>
+      <label class="chk" id="privacyBox" hidden title="Pantalla en negro y ratón y teclado bloqueados para quien está delante del otro equipo; tú sigues viendo y controlando"><input type="checkbox" id="privacy"> Pantalla negra</label>
+    </div>
+  </details>
+  <span id="noctl" class="pill off" hidden>Sin control</span>
   <span id="stats" class="muted"></span>
-  <button id="full">Pantalla completa</button><button id="end" class="danger">Desconectar</button>
+  <button id="full" title="Pantalla completa (mantén Esc para salir)">Pantalla completa</button>
+  <button id="end" class="danger">Desconectar</button>
+  <button id="hidebar" class="icon" title="Ocultar la barra para ver más pantalla">&#x25B4;</button>
 </header>
+<button id="showbar" hidden title="Mostrar la barra">&#x25BE;</button>
 <div id="body">
   <div id="stage"><canvas id="screen" tabindex="0" width="0" height="0"></canvas><canvas id="ink"></canvas>
     <div id="overlay" class="center"><div class="card narrow"><div class="logo"></div><p id="status" role="status">Conectando...</p>

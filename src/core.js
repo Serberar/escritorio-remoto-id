@@ -295,7 +295,8 @@ class Core extends EventEmitter {
       const d = displays.find((x) => String(x.id) === src.display_id) || displays[i] || displays[0];
       return { id: String(d.id), sourceId: src.id, primary: d.id === primary, rect: screen.dipToScreenRect(null, d.bounds), label: `Pantalla ${i + 1}` };
     }).sort((a, b) => b.primary - a.primary);
-    // Con varios monitores, la primera opción (y la de partida) es verlos todos juntos, igualados de tamaño.
+    // Con varios monitores, la primera opción (y la de partida) es verlos todos juntos, igualados de tamaño. Cada
+    // monitor va en su propio vídeo y el visor los coloca (ui/panel.js, Multi).
     if (screens.length > 1) {
       const lay = layoutAll(screens.map((s) => s.rect)), src = new Map(screens.map((s) => [s.rect, s.sourceId]));
       screens.unshift({
@@ -344,10 +345,8 @@ class Core extends EventEmitter {
     s.on('chat', (text) => this.emit('host-chat', { sid: s.sid, text }));
     s.on('power', (a) => this.power(s, a).catch((e) => { this.note('equipo ' + a, e); s.ch.send({ t: 'notice', text: 'El equipo remoto no pudo hacerlo (' + (e.message || e) + ').' }); }));
     s.on('privacy', (on) => this.setPrivacy(on ? s : null));
-    s.on('audio', (on) => {
-      const sc = this.screens.find((x) => !x.parts) || this.screens[0];
-      this.toPanel(on ? 'panel:audio-start' : 'panel:audio-stop', { sid: s.sid, sourceId: sc?.sourceId || sc?.parts?.[0]?.sourceId });
-    });
+    // Sonido sí/no: va dentro de la misma captura que el vídeo, así que se vuelve a empezar la captura.
+    s.on('audio', () => { if (s.video) this.startCapture(s); });
     s.on('ink', (m) => this.ink(s, m));
     s.on('rec', (on) => { this.cfg.audit(on ? 'rec_start' : 'rec_end', { peer: s.peer.id, name: s.peer.name }); this.pushSessions(); });
     s.on('file', (u) => {
@@ -388,7 +387,7 @@ class Core extends EventEmitter {
     s.video.screen = sc.id;
     s.screenRect = sc.rect;
     s.screenLayout = sc.layout; // solo en "Todas": cada zona de la imagen lleva a su monitor
-    this.toPanel('panel:start', { sid: s.sid, sourceId: sc.sourceId, parts: sc.parts, width: sc.rect.width, height: sc.rect.height, quality: s.video.quality, codecs: s.video.codecs });
+    this.toPanel('panel:start', { sid: s.sid, sourceId: sc.sourceId, parts: sc.parts, width: sc.rect.width, height: sc.rect.height, quality: s.video.quality, codecs: s.video.codecs, audio: !!s.wantsAudio });
   }
   sessionList() {
     return [...(this.server?.sessions.values() ?? [])].filter((s) => s.authorized || this.asks.has(s.sid))
