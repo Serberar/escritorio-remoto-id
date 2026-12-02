@@ -115,6 +115,10 @@ class UI {
     this.core.state().then((s) => {
       this.last = s;
       nativeTheme.themeSource = s.settings.theme || 'system';
+      if (!!s.settings.recording !== this.recording) { // mostrar u ocultar el botón Grabar en los visores abiertos
+        this.recording = !!s.settings.recording;
+        for (const { win } of this.viewers.values()) if (!win.isDestroyed()) win.webContents.send('viewer:event', { k: 'recording', on: this.recording });
+      }
       if (s.settings.theme !== this.theme) {
         this.theme = s.settings.theme;
         for (const { win } of this.viewers.values()) if (!win.isDestroyed()) win.webContents.send('viewer:event', { k: 'theme', theme: this.theme });
@@ -247,7 +251,7 @@ class UI {
       return core.viewerFsPut(w.vid, r.filePaths, String(dest));
     }));
     ipcMain.on('files:folder', (e) => { try { fromFiles(() => this.openDownloads())(e); } catch { /* ajena */ } });
-    ipcMain.on('viewer:ready', fromViewer((v) => { v.win.webContents.send('viewer:event', { k: 'brand', brand: this.brand, theme: this.last?.settings?.theme }); quiet(core.viewerConnect(v.vid)); }));
+    ipcMain.on('viewer:ready', fromViewer((v) => { v.win.webContents.send('viewer:event', { k: 'brand', brand: this.brand, theme: this.last?.settings?.theme, recording: !!this.last?.settings?.recording }); quiet(core.viewerConnect(v.vid)); }));
     ipcMain.on('viewer:reconnect', fromViewer((v) => quiet(core.viewerConnect(v.vid))));
     ipcMain.on('viewer:ask', fromViewer((v) => quiet(core.viewerAsk(v.vid))));
     ipcMain.on('viewer:otp', fromViewer((v, code) => quiet(core.viewerOtp(v.vid, String(code)))));

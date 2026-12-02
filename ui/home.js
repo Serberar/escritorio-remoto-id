@@ -120,7 +120,7 @@ function render(s) {
     $('s-allow').value = (s.settings.allow || []).map(fmt).join('\n');
     $('s-name').placeholder = s.mode === 'service' ? 'Automático: ' + s.name : '';
     $('s-theme').value = s.settings.theme || 'system';
-    for (const k of ['allowIncoming', 'internet', 'allowApproval', 'autostart']) $('s-' + k).checked = s.settings[k];
+    for (const k of ['allowIncoming', 'internet', 'allowApproval', 'autostart', 'recording']) $('s-' + k).checked = !!s.settings[k];
     // Instalado, el servicio arranca con Windows siempre: la casilla no aplica.
     $('s-autostart').closest('label').hidden = s.mode === 'service';
     for (const k of ['control', 'clipboard', 'files']) $('u-' + k).checked = s.settings.unattended[k];
@@ -160,7 +160,7 @@ $('openlog').onclick = () => api.invoke('home:log');
 $('setform').onsubmit = async (e) => {
   e.preventDefault();
   const g = (id) => $(id).checked;
-  const msg = await api.invoke('home:settings', { allow: $('s-allow').value.split(/[\n,;]+/), name: $('s-name').value, allowIncoming: g('s-allowIncoming'), internet: g('s-internet'), allowApproval: g('s-allowApproval'), autostart: g('s-autostart'), unattended: { control: g('u-control'), clipboard: g('u-clipboard'), files: g('u-files') } });
+  const msg = await api.invoke('home:settings', { allow: $('s-allow').value.split(/[\n,;]+/), name: $('s-name').value, allowIncoming: g('s-allowIncoming'), internet: g('s-internet'), allowApproval: g('s-allowApproval'), autostart: g('s-autostart'), recording: g('s-recording'), unattended: { control: g('u-control'), clipboard: g('u-clipboard'), files: g('u-files') } });
   $('setok').textContent = msg || 'Guardado.';
   setTimeout(() => { $('setok').textContent = ''; }, 2500);
 };

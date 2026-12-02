@@ -73,7 +73,7 @@ class Core extends EventEmitter {
   // ---------------------------------------------------------------- arranque y cierre
   async start() {
     const cfg = this.cfg = new Config(app.getPath('userData'), safeStorage, {
-      settings: { name: this.autoName ? '' : defaultName(), theme: 'system', allow: [], totp: false, allowIncoming: true, internet: true, allowApproval: true, autostart: true, unattended: { control: true, clipboard: true, files: true } },
+      settings: { name: this.autoName ? '' : defaultName(), theme: 'system', recording: false, allow: [], totp: false, allowIncoming: true, internet: true, allowApproval: true, autostart: true, unattended: { control: true, clipboard: true, files: true } },
     });
     // Sin cifrado disponible no se toca nada: se perderian la identidad y las claves.
     if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Windows no permite usar el cifrado de esta cuenta. Cierra sesión y vuelve a entrar.');
@@ -718,7 +718,7 @@ class Core extends EventEmitter {
       allow: [...new Set((Array.isArray(s.allow) ? s.allow : []).map((x) => String(x).replace(/\D/g, '')).filter((x) => /^\d{9}$/.test(x)))].slice(0, 500),
     } : { allowIncoming: cur.allowIncoming, internet: cur.internet, allowApproval: cur.allowApproval, unattended: cur.unattended, allow: cur.allow };
     cfg.data.settings = {
-      ...cur, name: String(s.name ?? '').trim() || !this.autoName ? cleanName(s.name) : '', autostart: !!s.autostart, ...sec,
+      ...cur, name: String(s.name ?? '').trim() || !this.autoName ? cleanName(s.name) : '', autostart: !!s.autostart, recording: !!s.recording, ...sec,
     };
     cfg.save();
     this.checkSave();

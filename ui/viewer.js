@@ -171,7 +171,8 @@ function overlay(text, { auth, again } = {}) {
 }
 const DENIED = { bad_otp: 'Código incorrecto. Escribe el que muestra ahora la app.', not_allowed: 'Ese equipo solo admite conexiones de equipos autorizados.', bad_password: 'Contraseña incorrecta.', locked: 'Demasiados intentos. Espera 10 minutos.', busy: 'Ese equipo no admite más peticiones por ahora. Espera unos minutos.', approval_disabled: 'Este equipo solo admite contraseña.', password_disabled: 'Este equipo no tiene contraseña configurada.' };
 const on = {
-  brand: (e) => { applyBrand(e.brand); applyTheme(e.theme); },
+  brand: (e) => { applyBrand(e.brand); applyTheme(e.theme); $('rec').hidden = !e.recording; },
+  recording: (e) => { $('rec').hidden = !e.on; if (!e.on) stopRec(); },
   theme: (e) => applyTheme(e.theme),
   status: (e) => overlay(e.text),
   // Doble factor: tras la contraseña, el código de 6 cifras de la app de autenticación.

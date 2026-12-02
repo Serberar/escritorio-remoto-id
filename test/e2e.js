@@ -173,7 +173,10 @@ async function launch(name, port) {
     await until(async () => (await inkWin.evaluate(() => strokes.size)) === 0, 'borrar pizarra', 5000);
     step(`pizarra: ${pts} puntos del trazo llegan al otro equipo y se borran al salir`);
 
-    // grabación: el visor graba a un .webm y el equipo controlado ve que se graba
+    // grabación: opción desactivada por defecto; al activarla aparece el botón, y el equipo controlado ve que se graba
+    if (await viewer.isVisible('#rec')) throw new Error('el botón Grabar debe venir oculto');
+    await V.a.evaluate(() => { const c = global.rdCore; c.cfg.data.settings.recording = true; c.changed(); });
+    await viewer.waitForSelector('#rec:not([hidden])', { timeout: 5000 });
     await viewer.click('#rec');
     await H.home.waitForSelector('.recflag:not([hidden])', { timeout: 5000 });
     await new Promise((r) => setTimeout(r, 3000));

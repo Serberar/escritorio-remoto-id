@@ -51,7 +51,7 @@ Windows avisará la primera vez ("Windows protegió su PC"), porque el programa 
 | Traducir teclado | Para equipos con distinta distribución de teclado: se envía la letra que escribes, no la tecla |
 | Sonido | Oír lo que suena en el otro equipo |
 | Pizarra | Dibujar sobre su pantalla para señalar algo. Los trazos se borran solos |
-| Grabar | Guarda la sesión en vídeo en tus Descargas. El otro equipo ve que se está grabando |
+| Grabar | Solo si lo activas en Ajustes ("Mostrar el botón Grabar en las sesiones"). Guarda la sesión en vídeo en tus Descargas; el otro equipo ve que se está grabando |
 | Pantalla completa | En este modo, Alt + Tab y la tecla Windows van al otro equipo. Mantén **Esc** para salir |
 
 Si el otro equipo pide permiso de administrador (aviso de UAC), está bloqueado o en la pantalla de inicio de sesión, lo verás y lo podrás usar, si tiene el programa **instalado**.
