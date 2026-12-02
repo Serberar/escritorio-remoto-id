@@ -23,8 +23,6 @@ const UDP = (dev && Number(process.env.RD_UDP)) || brand.discoveryPort || 47601;
 
 let livePort = PORT;
 let cfg, identity, injector, server, discovery, wan, home, panel, tray;
-const PANEL = { strip: { width: 560, height: 44 }, open: { width: 400, height: 520 } };
-let panelOpen = false, panelBounds = '';
 let quitting = false, screens = [], lastClip = '', panelKey = '', panelReady = false, panelBeat = 0, netChain = Promise.resolve();
 const problems = new Map(); // origen -> texto
 const crashes = [];
@@ -252,10 +250,8 @@ function showHome() {
   home.focus();
 }
 function createPanel() {
-  // Ventana del equipo controlado: visible durante toda la sesion, no se puede cerrar ni minimizar.
-  // Es una barra fina arriba en el centro; se despliega para ver detalles, y sola si alguien pide entrar.
-  panel = win('panel.html', { ...PANEL.strip, frame: false, resizable: false, closable: false, minimizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, title: brand.appName + ' - sesión' });
-  panelBounds = '';
+  // Captura de pantalla del equipo controlado. Nunca se muestra: quién está conectado se ve en la ventana principal.
+  panel = win('panel.html', { width: 200, height: 100, skipTaskbar: true, closable: false, focusable: false });
   panel.on('close', (e) => { if (!quitting) e.preventDefault(); });
   const mine = panel;
   panel.webContents.on('render-process-gone', (_e, d) => { if (panel === mine) panelLost(d.reason); });
@@ -372,9 +368,9 @@ function onHostSession(s) {
   if (!panelReady) return s.end('not_ready'); // sin ventana de aviso no se admite a nadie
   s.on('granted', pushPanel);
   s.on('clip', setClip);
-  s.on('chat', (text) => { panelOpen = true; pushPanel(); toPanel('panel:chat', { sid: s.sid, text }); });
+  s.on('chat', (text) => { toHome('home:chat', { sid: s.sid, text }); if (!home?.isFocused()) home?.flashFrame(true); });
   s.on('file', (u) => {
-    toPanel('panel:file', { sid: s.sid, ...u });
+    toHome('home:file', { sid: s.sid, ...u });
     if (u.state === 'done') cfg.audit('file_' + u.dir, { peer: s.peer.id, name: u.name, size: u.size });
   });
   s.on('close', () => toPanel('panel:stop', { sid: s.sid }));
@@ -399,32 +395,32 @@ function startCapture(s) {
   s.screenLayout = sc.layout; // solo en "Todas": cada zona de la imagen lleva a su monitor
   toPanel('panel:start', { sid: s.sid, sourceId: sc.sourceId, parts: sc.parts, width: sc.rect.width, height: sc.rect.height, quality: s.video.quality, codecs: s.video.codecs });
 }
-function pushPanel() {
-  if (!panel || panel.isDestroyed()) return;
-  const list = [...(server?.sessions.values() ?? [])].filter((s) => s.authorized || asks.has(s.sid))
+const toHome = (c, d) => { if (home && !home.isDestroyed()) home.webContents.send(c, d); };
+function sessionList() {
+  return [...(server?.sessions.values() ?? [])].filter((s) => s.authorized || asks.has(s.sid))
     .map((s) => ({ sid: s.sid, id: s.peer.id, name: s.peer.name, ip: s.remoteAddress, internet: s.internet, active: s.authorized, perms: s.perms, since: s.since }));
-  const open = panelOpen || list.some((x) => !x.active);
-  toPanel('panel:state', { list, brand, open });
-  if (!list.length) { panelKey = ''; panelOpen = false; panel.hide(); return; }
-  const wa = screen.getPrimaryDisplay().workArea, size = open ? PANEL.open : PANEL.strip;
-  const bounds = { x: wa.x + Math.round((wa.width - size.width) / 2), y: wa.y, ...size };
-  if (JSON.stringify(bounds) !== panelBounds) { panelBounds = JSON.stringify(bounds); panel.setBounds(bounds); }
+}
+/** Peticiones y sesiones van en la ventana principal; con una petición nueva o alguien recién conectado, se muestra. */
+function pushPanel() {
+  const list = sessionList();
+  pushHome();
+  const live = list.filter((x) => x.active);
+  tray?.setToolTip(live.length ? `${brand.appName} · conectado: ${live.map((x) => x.name).join(', ')}` : brand.appName);
   const key = list.map((x) => x.sid + x.active).join();
-  if (key !== panelKey) {
-    panel.showInactive();
-    if (list.some((x) => !x.active)) panel.flashFrame(true);
+  if (key && key !== panelKey && home && !home.isDestroyed()) {
+    if (list.some((x) => !x.active)) { showHome(); home.flashFrame(true); } else if (!home.isVisible()) home.showInactive();
   }
   panelKey = key;
 }
 const fromPanel = (fn) => (e, ...a) => { if (e.sender === panel?.webContents) return fn(...a); };
+const onHome = (fn) => (e, ...a) => { if (e.sender === home?.webContents) return fn(...a); };
 const hostS = (sid) => server?.sessions.get(sid);
 ipcMain.on('panel:ready', fromPanel(() => { panelReady = true; panelBeat = Date.now(); pushPanel(); }));
-ipcMain.on('panel:toggle', fromPanel(() => { panelOpen = !panelOpen; pushPanel(); }));
 ipcMain.on('panel:beat', fromPanel(() => { panelBeat = Date.now(); }));
-ipcMain.on('panel:decide', fromPanel((sid, perms) => asks.get(sid)?.(perms || null)));
-ipcMain.on('panel:end', fromPanel((sid) => hostS(sid)?.end('host_closed')));
-ipcMain.on('panel:perm', fromPanel((sid, k, v) => { hostS(sid)?.setPerm(k, v); pushPanel(); }));
-ipcMain.on('panel:say', fromPanel((sid, text) => { const s = hostS(sid); if (s?.authorized) s.ch.send({ t: 'chat', text: String(text).slice(0, 2000) }); }));
+ipcMain.on('home:decide', onHome((sid, perms) => asks.get(sid)?.(perms || null)));
+ipcMain.on('home:end', onHome((sid) => hostS(sid)?.end('host_closed')));
+ipcMain.on('home:perm', onHome((sid, k, v) => { hostS(sid)?.setPerm(k, v); pushPanel(); }));
+ipcMain.on('home:say', onHome((sid, text) => { const s = hostS(sid); if (s?.authorized) s.ch.send({ t: 'chat', text: String(text).slice(0, 2000) }); }));
 ipcMain.on('panel:config', fromPanel((sid, c) => { const s = hostS(sid); if (s?.authorized) s.ch.send({ t: 'v-config', ...c }); }));
 ipcMain.on('panel:frame', fromPanel((sid, buf) => hostS(sid)?.sendFrame(Buffer.from(buf))));
 ipcMain.on('panel:error', fromPanel((sid, msg) => {
@@ -432,10 +428,10 @@ ipcMain.on('panel:error', fromPanel((sid, msg) => {
   const s = hostS(sid);
   if (s?.authorized) s.ch.send({ t: 'v-config', error: String(msg).slice(0, 200) });
 }));
-ipcMain.on('panel:sendfile', fromPanel(async (sid) => {
+ipcMain.on('home:sendfile', onHome(async (sid) => {
   const s = hostS(sid);
   if (!s?.authorized || !s.perms.files) return;
-  const r = await dialog.showOpenDialog(panel, { properties: ['openFile', 'multiSelections'] });
+  const r = await dialog.showOpenDialog(home, { properties: ['openFile', 'multiSelections'] });
   for (const f of r.filePaths) await s.files.send(f).catch(() => {});
 }));
 
@@ -461,7 +457,7 @@ const REASONS = {
   host_not_verified: 'El equipo remoto no pudo demostrar que conoce la contraseña.', connect_timeout: 'El equipo no responde. Comprueba la red y el firewall.',
   ECONNREFUSED: 'El equipo no acepta conexiones (programa cerrado o conexiones desactivadas).', ENOTFOUND: 'No se encuentra ese equipo.',
   EHOSTUNREACH: 'No hay ruta hasta ese equipo.', timeout: 'Se perdió la conexión.', closed: 'Se cerró la conexión.', ECONNRESET: 'Se cerró la conexión.', ETIMEDOUT: 'El equipo no responde. Comprueba la red y el firewall.', ENETUNREACH: 'No hay red hasta ese equipo.',
-  panel_lost: 'El equipo remoto cortó la sesión por seguridad: su ventana de aviso dejó de funcionar.', not_ready: 'El equipo remoto está arrancando. Prueba en unos segundos.', replaced: 'Se abrió otra conexión desde este equipo.', remote_closed: 'La sesión terminó.',
+  panel_lost: 'El equipo remoto cortó la sesión: su captura de pantalla dejó de funcionar.', not_ready: 'El equipo remoto está arrancando. Prueba en unos segundos.', replaced: 'Se abrió otra conexión desde este equipo.', remote_closed: 'La sesión terminó.',
   no_route: 'Ese ID no está visible en la red y la conexión por internet está desactivada. Actívala en Ajustes o prueba con su dirección IP.',
   wan_not_found: 'Ese equipo no está en línea. Comprueba el ID y que tiene el programa abierto y actualizado.',
   wan_blocked: 'El equipo está en línea, pero las dos redes no dejan abrir la conexión directa. Prueba desde otra red o con una VPN.',
@@ -569,7 +565,7 @@ function homeState() {
   const real = all.filter((i) => !/vEthernet|Hyper-V|WSL|VirtualBox|VMware|Docker|Tailscale|ZeroTier|Hamachi|Radmin|Npcap|Loopback/i.test(i.n));
   const ips = (real.length ? real : all).map((i) => i.a);
   return {
-    brand, version: app.getVersion(), update: updater && { state: updater.state, version: updater.version }, id: identity.id, ips, port: livePort, problem: [...problems.values()].join(' ') || null,
+    sessions: sessionList(), brand, version: app.getVersion(), update: updater && { state: updater.state, version: updater.version }, id: identity.id, ips, port: livePort, problem: [...problems.values()].join(' ') || null,
     settings: cfg.data.settings, hasPassword: !!cfg.getSecret('password'), listening: !!server, internet: wan ? wan.state : 'off',
     peers: [...peers.values()].sort((a, b) => b.online - a.online || a.name.localeCompare(b.name)), audit: cfg.readAudit(60),
   };

@@ -66,12 +66,6 @@ dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--c
 #side .log { flex: 1; } #files { max-height: 30%; overflow-y: auto; font-size: 13px; } #files p { margin: 0 0 4px; overflow-wrap: anywhere; }
 
 #keys { width: 128px; } #screens { max-width: 150px; }
-.panel { overflow: hidden; display: flex; flex-direction: column; border: 1px solid var(--brand); }
-#strip { flex: none; height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; background: var(--card); font-size: 14px; -webkit-app-region: drag; user-select: none; }
-#strip button { -webkit-app-region: no-drag; padding: 4px 10px; font-size: 13px; }
-#strip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
-#who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.panel main { display: none; flex: 1; overflow-y: auto; padding: 10px; border-top: 1px solid var(--line); }
-.panel.open main { display: block; }
-.panel .card { padding: 14px; margin-bottom: 10px; } .panel .log { max-height: 110px; margin: 8px 0; font-size: 14px; }
-.panel .row { margin-top: 8px; } .perms label { margin-bottom: 4px; } .live { border-color: var(--brand); }
+#sessions .card { margin-bottom: 14px; } .session h2 { margin: 0 0 2px; font-size: 17px; } .session .head { align-items: flex-start; gap: 12px; margin: 0 0 4px; }
+.session.ask { border: 2px solid #d97706; } .session.live { border-left: 4px solid var(--ok); }
+.perms { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0; } .session .log { max-height: 140px; margin: 8px 0; font-size: 14px; }

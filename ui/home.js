@@ -6,14 +6,76 @@ let st = null, loaded = false, drawn = '';
 
 const EVENTS = {
   session_start: 'Conexión recibida', session_end: 'Conexión terminada', rejected: 'Conexión rechazada', bad_password: 'Contraseña incorrecta',
-  handshake_failed: 'Conexión no completada', config_recovered: 'Configuración recuperada', secret_lost: 'Claves que Windows no pudo abrir', panel_lost: 'Sesión cortada: falló la ventana de aviso', outgoing: 'Te conectaste a', file_in: 'Archivo recibido', file_out: 'Archivo enviado',
+  handshake_failed: 'Conexión no completada', config_recovered: 'Configuración recuperada', secret_lost: 'Claves que Windows no pudo abrir', panel_lost: 'Sesión cortada: falló la captura de pantalla', outgoing: 'Te conectaste a', file_in: 'Archivo recibido', file_out: 'Archivo enviado',
 };
 function detail(a) {
   return [a.name && a.event.startsWith('file') ? a.name : a.name && `${a.name} (${fmt(a.peer || '')})`, a.ip?.replace('::ffff:', ''), a.internet && 'por internet',
     a.method && (a.method === 'password' ? 'con contraseña' : 'con aprobación'), a.seconds != null && `${Math.floor(a.seconds / 60)} min ${a.seconds % 60} s`, a.msg].filter(Boolean).join(' · ');
 }
+// ---------------------------------------------------------------- quién se conecta a este equipo
+// Arriba de todo, en cualquier pestaña: peticiones para aceptar o rechazar y sesiones en curso.
+const cards = new Map();
+const PERMS = { control: 'Ratón y teclado', clipboard: 'Portapapeles', files: 'Archivos' };
+function permBoxes(perms, onChange) {
+  return el('div', { className: 'perms' }, ...Object.entries(PERMS).map(([k, label]) => {
+    const i = el('input', { type: 'checkbox', checked: !!perms[k], onchange: () => onChange(k, i.checked) });
+    i.dataset.perm = k;
+    return el('label', { className: 'chk' }, i, ' ' + label);
+  }));
+}
+function askCard(s) {
+  const perms = { control: true, clipboard: true, files: true };
+  return el('section', { className: 'card session ask' },
+    el('h2', { textContent: `${s.name} quiere conectarse a este equipo` }),
+    el('p', { className: 'muted', textContent: `ID ${fmt(s.id)} · ${s.internet ? 'por internet · ' : ''}${(s.ip || '').replace('::ffff:', '')}. Acepta solo si lo esperabas: el nombre lo elige quien llama, el ID no se puede imitar.` }),
+    permBoxes(perms, (k, v) => { perms[k] = v; }),
+    el('div', { className: 'row' },
+      el('button', { className: 'primary', id: 'accept', textContent: 'Aceptar', onclick: () => api.send('home:decide', s.sid, perms) }),
+      el('button', { className: 'danger', textContent: 'Rechazar', onclick: () => api.send('home:decide', s.sid, null) })));
+}
+function activeCard(s) {
+  const log = el('div', { className: 'log' });
+  const input = el('input', { placeholder: 'Escribe un mensaje', maxLength: 2000 });
+  const say = (who, text) => { log.hidden = false; log.append(el('p', {}, el('b', { textContent: who + ': ' }), text)); log.scrollTop = log.scrollHeight; };
+  log.hidden = true;
+  const form = el('form', { className: 'row', onsubmit: (e) => { e.preventDefault(); if (!input.value.trim()) return; api.send('home:say', s.sid, input.value); say('Tú', input.value); input.value = ''; } },
+    input, el('button', { textContent: 'Enviar' }));
+  const node = el('section', { className: 'card session live' },
+    el('div', { className: 'head' },
+      el('div', {}, el('h2', { textContent: `${s.name} está conectado a este equipo` }),
+        el('p', { className: 'muted', textContent: `Desde las ${new Date(s.since).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })} · ID ${fmt(s.id)}${s.internet ? ' · por internet' : ''}` })),
+      el('div', { className: 'row' },
+        el('button', { textContent: 'Enviar archivo', onclick: () => api.send('home:sendfile', s.sid) }),
+        el('button', { className: 'danger', textContent: 'Desconectar', onclick: () => api.send('home:end', s.sid) }))),
+    permBoxes(s.perms, (k, v) => api.send('home:perm', s.sid, k, v)), log, form);
+  return { node, say };
+}
+function renderSessions(list = []) {
+  const keep = new Set(list.map((s) => s.sid));
+  for (const [sid, c] of cards) if (!keep.has(sid)) { c.el.remove(); cards.delete(sid); }
+  for (const s of list) {
+    const c = cards.get(s.sid);
+    if (c && c.active === s.active) {
+      if (s.active) for (const i of c.el.querySelectorAll('[data-perm]')) i.checked = s.perms[i.dataset.perm];
+      continue;
+    }
+    c?.el.remove();
+    const a = s.active ? activeCard(s) : { node: askCard(s) };
+    cards.set(s.sid, { el: a.node, active: s.active, say: a.say, name: s.name });
+    $('sessions').append(a.node);
+    a.node.scrollIntoView({ block: 'start' }); // una petición o sesión nueva siempre a la vista
+  }
+}
+api.on('home:chat', ({ sid, text }) => { const c = cards.get(sid); c?.say?.(c.name, text); });
+api.on('home:file', ({ sid, ...u }) => {
+  const c = cards.get(sid);
+  if (u.state === 'done') c?.say?.(u.dir === 'in' ? 'Recibido' : 'Enviado', u.name);
+  if (u.state === 'failed' || u.state === 'rejected') c?.say?.('No se completó', u.name);
+});
+
 function render(s) {
   st = s;
+  renderSessions(s.sessions);
   applyBrand(s.brand);
   $('myid').textContent = fmt(s.id);
   $('myname').textContent = s.settings.name;

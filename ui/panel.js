@@ -1,5 +1,5 @@
 'use strict';
-/* Equipo controlado: captura y codifica la pantalla, muestra quien esta conectado y permite cortar. */
+/* Equipo controlado: captura y codifica la pantalla. Ventana oculta; quién está conectado se ve en la principal. */
 const PRESET = {
   sharp: { w: 4096, h: 2304, fps: 30, max: 20e6 },
   balanced: { w: 1920, h: 1200, fps: 30, max: 8e6 },
@@ -186,75 +186,7 @@ api.on('panel:start', (o) => {
 });
 api.on('panel:ack', ({ sid, seq }) => caps.get(sid)?.ack(seq));
 api.on('panel:key', ({ sid }) => caps.get(sid)?.key());
-api.on('panel:stop', ({ sid }) => { caps.get(sid)?.stop(); caps.delete(sid); cards.get(sid)?.el.remove(); cards.delete(sid); });
+api.on('panel:stop', ({ sid }) => { caps.get(sid)?.stop(); caps.delete(sid); });
 
-// ---------------------------------------------------------------- interfaz
-const cards = new Map();
-const PERMS = { control: 'Ratón y teclado', clipboard: 'Portapapeles', files: 'Archivos' };
-const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-
-function permBoxes(perms, onChange) {
-  return el('div', { className: 'perms' }, ...Object.entries(PERMS).map(([k, label]) => {
-    const i = el('input', { type: 'checkbox', checked: !!perms[k], onchange: () => onChange(k, i.checked) });
-    i.dataset.perm = k;
-    return el('label', {}, i, ' ' + label);
-  }));
-}
-function askCard(s) {
-  const perms = { control: true, clipboard: true, files: true };
-  return el('section', { className: 'card' },
-    el('h2', { textContent: s.name }), el('p', { className: 'muted', textContent: `ID ${fmt(s.id)} · ${s.internet ? 'por internet · ' : ''}${(s.ip || '').replace('::ffff:', '')}` }),
-    el('p', { textContent: 'Quiere ver y controlar este equipo. Acepta solo si lo esperabas: el nombre lo elige quien llama, el ID no se puede imitar.' }),
-    permBoxes(perms, (k, v) => { perms[k] = v; }),
-    el('div', { className: 'row' },
-      el('button', { className: 'primary', id: 'accept', textContent: 'Aceptar', onclick: () => api.send('panel:decide', s.sid, perms) }),
-      el('button', { className: 'danger', textContent: 'Rechazar', onclick: () => api.send('panel:decide', s.sid, null) })));
-}
-function activeCard(s) {
-  const log = el('div', { className: 'log' });
-  const input = el('input', { placeholder: 'Escribe un mensaje', maxLength: 2000 });
-  const say = (who, text) => { log.append(el('p', {}, el('b', { textContent: who + ': ' }), text)); log.scrollTop = log.scrollHeight; };
-  const form = el('form', { className: 'row', onsubmit: (e) => { e.preventDefault(); if (!input.value.trim()) return; api.send('panel:say', s.sid, input.value); say('Tú', input.value); input.value = ''; } },
-    input, el('button', { textContent: 'Enviar' }));
-  const node = el('section', { className: 'card live' },
-    el('h2', { textContent: s.name }), el('p', { className: 'muted', textContent: `Conectado desde las ${new Date(s.since).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })} · ID ${fmt(s.id)}` }),
-    permBoxes(s.perms, (k, v) => api.send('panel:perm', s.sid, k, v)), log, form,
-    el('div', { className: 'row' },
-      el('button', { textContent: 'Enviar archivo', onclick: () => api.send('panel:sendfile', s.sid) }),
-      el('button', { className: 'danger', textContent: 'Desconectar', onclick: () => api.send('panel:end', s.sid) })));
-  return { node, say };
-}
-const $ = (id) => document.getElementById(id);
-$('more').onclick = () => api.send('panel:toggle');
-let liveSids = [];
-$('cut').onclick = () => { for (const sid of liveSids) api.send('panel:end', sid); };
-api.on('panel:state', ({ list, brand, open }) => {
-  applyBrand(brand);
-  // Barra: quién está conectado, siempre a la vista
-  const live = list.filter((s) => s.active), asking = list.length - live.length;
-  liveSids = live.map((s) => s.sid);
-  $('who').textContent = asking ? (asking === 1 ? 'Alguien quiere conectarse a este equipo' : `${asking} peticiones para conectarse`)
-    : live.length === 1 ? `${live[0].name} (${fmt(live[0].id)}) está conectado a este equipo` : `${live.length} personas conectadas a este equipo`;
-  $('who').title = $('who').textContent;
-  $('cut').hidden = !live.length;
-  $('more').hidden = !!asking;
-  $('more').textContent = open ? 'Ocultar' : 'Detalles';
-  document.body.classList.toggle('open', open);
-  const keep = new Set(list.map((s) => s.sid));
-  for (const [sid, c] of cards) if (!keep.has(sid)) { c.el.remove(); cards.delete(sid); }
-  for (const s of list) {
-    const c = cards.get(s.sid);
-    if (c && c.active === s.active) {
-      if (s.active) for (const i of c.el.querySelectorAll('[data-perm]')) i.checked = s.perms[i.dataset.perm];
-      continue;
-    }
-    c?.el.remove();
-    const a = s.active ? activeCard(s) : { node: askCard(s) };
-    cards.set(s.sid, { el: a.node, active: s.active, say: a.say, name: s.name });
-    document.querySelector('main').append(a.node);
-  }
-});
-api.on('panel:chat', ({ sid, text }) => { const c = cards.get(sid); c?.say?.(c.name, text); });
-api.on('panel:file', ({ sid, ...u }) => { if (u.state === 'done') cards.get(sid)?.say?.(u.dir === 'in' ? 'Recibido' : 'Enviado', u.name); if (u.state === 'failed' || u.state === 'rejected') cards.get(sid)?.say?.('No se completó', u.name); });
 setInterval(() => api.send('panel:beat'), 2000);
 api.send('panel:ready');

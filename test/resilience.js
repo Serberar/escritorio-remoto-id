@@ -22,7 +22,7 @@ async function launch(name) {
 }
 const crash = (A, f) => A.a.evaluate(({ BrowserWindow }, f) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith(f)).webContents.forcefullyCrashRenderer(), f);
 async function accept(H) {
-  const p = await until(async () => { for (const w of H.a.windows()) if (w.url().endsWith('panel.html') && (await w.$('#accept').catch(() => null))) return w; }, 'peticion en pantalla', 12000);
+  const p = await until(async () => { for (const w of H.a.windows()) if (w.url().endsWith('home.html') && (await w.$('#accept').catch(() => null))) return w; }, 'peticion en pantalla', 12000);
   await p.click('#accept');
   return p;
 }
@@ -33,7 +33,7 @@ async function session(H, V, port = H.port) {
   const panel = await accept(H);
   await viewer.waitForSelector('#bar:not([hidden])');
   await until(() => viewer.evaluate(() => document.getElementById('screen').width > 100), 'video');
-  return { viewer, panel };
+  return { viewer, panel, capture: await H.page('panel.html') };
 }
 /** Copia sin herramienta de pruebas conectada, con el gancho de hook-quit.js. */
 function bare(prof, port, hook, ms = 4000) {
@@ -79,18 +79,18 @@ const T = {
       await accept(H);
       await viewer.waitForSelector('#bar:not([hidden])');
       const again = await probe();
-      out('se cae la ventana de aviso del equipo controlado', !before || after || st || !again, `control antes=${before}, despues=${after} ("${txt}"), se puede volver a entrar=${again}`);
+      out('se cae la captura del equipo controlado', !before || after || st || !again, `control antes=${before}, despues=${after} ("${txt}"), se puede volver a entrar=${again}`);
     } finally { await V.kill(); await H.kill(); }
   },
   async cuelguePanel() {
     const H = await launch('h'), V = await launch('v');
     try {
-      const { viewer, panel } = await session(H, V);
-      panel.evaluate(() => { for (;;); }).catch(() => {});
+      const { viewer, capture } = await session(H, V);
+      capture.evaluate(() => { for (;;); }).catch(() => {});
       const t = Date.now();
       await until(async () => !(await viewer.evaluate(() => live)), 'corte', 25000).catch(() => {});
       const st = await viewer.evaluate(() => live);
-      out('se cuelga la ventana de aviso', st, st ? 'la sesion sigue' : 'cortada en ' + Math.round((Date.now() - t) / 1000) + ' s');
+      out('se cuelga la captura', st, st ? 'la sesion sigue' : 'cortada en ' + Math.round((Date.now() - t) / 1000) + ' s');
     } finally { await V.kill(); H.a.process().kill(); }
   },
   async clavesMalas() {

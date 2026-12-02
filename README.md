@@ -77,7 +77,7 @@ Puertos en red local: TCP 47600 (sesión) y UDP 47601 (descubrimiento). Ver arri
 - Quien sepa tu ID puede **pedir** acceso. Para entrar hace falta que alguien acepte en pantalla o la contraseña del equipo.
 - El ID sale de la clave propia del equipo con una función lenta (scrypt): fabricar otra clave con tu mismo ID cuesta miles de horas de procesador. Tras la primera conexión se guarda la clave completa y, si cambia, se rechaza.
 - Contraseña: 5 intentos por equipo y 20 en total cada 10 minutos; las fáciles no se admiten. Peticiones en pantalla: tras 3 rechazos se ignora a ese equipo 30 minutos, y hay un tope total.
-- Durante la sesión el equipo controlado muestra quién está conectado y puede cortar o quitar permisos. Si esa ventana se cae o se cuelga, la sesión se corta sola (como mucho en unos 12 s).
+- Durante la sesión, la ventana principal del equipo controlado se abre y muestra arriba quién está conectado, con permisos, chat y Desconectar; el icono de la bandeja también lo indica. Si la captura de pantalla se cae o se cuelga, la sesión se corta sola (como mucho en unos 12 s).
 - Los secretos se guardan cifrados con la cuenta de Windows. Cada equipo lleva su registro local, con tope de tamaño.
 - Entrando por IP no se comprueba el ID: hazlo solo en redes de confianza.
 - El protocolo es propio y no ha pasado una auditoría externa.

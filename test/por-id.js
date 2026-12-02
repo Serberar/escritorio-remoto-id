@@ -28,7 +28,7 @@ async function launch(name, port, udp) {
     const t = Date.now();
     await V.home.fill('#target', id);
     await V.home.click('#cform .primary');
-    const viewer = await V.page('viewer.html'), panel = await H.page('panel.html');
+    const viewer = await V.page('viewer.html'), panel = H.home;
     await panel.waitForSelector('#accept', { timeout: 40000 });
     step(`petición en pantalla en ${Date.now() - t} ms: ${(await panel.innerText('body')).replace(/\s+/g, ' ').slice(0, 90)}`);
     if (process.env.SHOTS) await panel.screenshot({ path: path.join(process.env.SHOTS, 'peticion.png') });

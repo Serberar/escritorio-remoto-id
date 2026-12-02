@@ -44,7 +44,7 @@ async function launch(name, port) {
     await V.home.fill('#target', '127.0.0.1:' + HPORT);
     await V.home.click('#cform .primary');
     const viewer = await V.page('viewer.html');
-    const panel = await H.page('panel.html');
+    const panel = H.home; // peticiones y sesiones van en la ventana principal
     await panel.waitForSelector('#accept', { timeout: 10000 });
     if (shots) await panel.screenshot({ path: path.join(shots, 'panel-ask.png') });
     await panel.click('#accept');
@@ -122,7 +122,8 @@ async function launch(name, port) {
     await viewer.fill('#pw', 'Prueba-E2E-99'); await viewer.click('#auth button');
     await viewer.waitForSelector('#bar:not([hidden])');
     await until(() => viewer.evaluate(() => !!conf && !waitKey), 'video tras reconectar');
-    if (!(await H.a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.webContents.getURL().endsWith('panel.html') && w.isVisible())))) throw new Error('panel oculto durante la sesion');
+    if (!(await H.a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.webContents.getURL().endsWith('home.html') && w.isVisible())))) throw new Error('ventana principal oculta durante la sesion');
+    if (await H.a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.webContents.getURL().endsWith('panel.html') && w.isVisible()))) throw new Error('la ventana de captura no debe verse');
     step('contrasena correcta/incorrecta y aviso visible');
 
     // calidad y medicion
