@@ -58,7 +58,7 @@ dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--c
 #bar button, #bar select { padding: 5px 10px; } #bar label { margin: 0; } #stats { margin-left: auto; font-variant-numeric: tabular-nums; }
 #body { flex: 1; min-height: 0; display: flex; }
 #stage { position: relative; flex: 1; min-width: 0; display: grid; place-items: safe center; overflow: hidden; }
-#stage.zoomed { overflow: auto; }
+#stage.zoomed { overflow: auto; } .zoomed #screen.watch { cursor: grab; } #screen.panning { cursor: grabbing; }
 #screen { display: block; outline: none; cursor: none; } #screen.watch { cursor: default; }
 #overlay { position: absolute; inset: 0; background: var(--bg); } #overlay form { display: flex; gap: 8px; margin-bottom: 10px; }
 #toast { position: absolute; bottom: 20px; background: #000c; color: #fff; padding: 8px 16px; border-radius: 8px; }

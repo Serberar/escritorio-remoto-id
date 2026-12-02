@@ -131,14 +131,33 @@ const can = () => live && perms.control && !viewOnly;
 const pos = (e) => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
 let mv = null;
 canvas.onpointermove = (e) => {
-  if (!can()) return;
+  if (!can() || pan) return;
   if (!mv) requestAnimationFrame(() => { if (mv) { msg({ t: 'in', k: 'move', ...mv }); mv = null; } });
   mv = pos(e);
 };
+// Con zoom, arrastrar mueve la zona que se ve: con el botón izquierdo en "Solo ver"; controlando,
+// con el central o con Ctrl + izquierdo (el izquierdo solo es un clic en el otro equipo).
+let pan = null;
+const panStart = (e) => zoom !== 'fit' && (e.button === 1 || (e.button === 0 && (!can() || e.ctrlKey)));
+canvas.addEventListener('pointerdown', (e) => {
+  if (!panStart(e)) return;
+  const st = $('stage');
+  pan = { x: e.clientX, y: e.clientY, left: st.scrollLeft, top: st.scrollTop };
+  canvas.classList.add('panning');
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!pan) return;
+  $('stage').scrollLeft = pan.left - (e.clientX - pan.x);
+  $('stage').scrollTop = pan.top - (e.clientY - pan.y);
+});
+// Se suelta después del mouseup, para que ese clic tampoco llegue al otro equipo.
+const panEnd = () => { if (pan) setTimeout(() => { pan = null; canvas.classList.remove('panning'); }); };
+canvas.addEventListener('pointerup', panEnd);
+canvas.addEventListener('pointercancel', panEnd);
 // Con un boton ya pulsado, los demas llegan como pointermove: se usan los eventos de raton.
 canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); };
-canvas.onmousedown = (e) => { e.preventDefault(); canvas.focus(); if (can()) { mv = null; msg({ t: 'in', k: 'btn', b: e.button, down: true, ...pos(e) }); } };
-canvas.onmouseup = (e) => { e.preventDefault(); if (can()) { mv = null; msg({ t: 'in', k: 'btn', b: e.button, down: false, ...pos(e) }); } };
+canvas.onmousedown = (e) => { e.preventDefault(); canvas.focus(); if (can() && !pan) { mv = null; msg({ t: 'in', k: 'btn', b: e.button, down: true, ...pos(e) }); } };
+canvas.onmouseup = (e) => { e.preventDefault(); if (can() && !pan) { mv = null; msg({ t: 'in', k: 'btn', b: e.button, down: false, ...pos(e) }); } };
 canvas.oncontextmenu = (e) => e.preventDefault();
 canvas.onauxclick = (e) => e.preventDefault();
 canvas.addEventListener('wheel', (e) => {
