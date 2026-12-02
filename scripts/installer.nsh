@@ -65,12 +65,17 @@
   ; También en modo seguro con red, para poder reiniciar en él desde una sesión y seguir conectado.
   WriteRegStr HKLM "SYSTEM\CurrentControlSet\Control\SafeBoot\Network\${SERVICE}" "" "Service"
 
-  ; Firewall: solo este programa, sus dos puertos y redes privadas o de dominio.
+  ; Firewall, solo para este programa y en cualquier tipo de red (muchas conexiones de casa y de oficina están
+  ; marcadas como "públicas"). Como servicio, Windows no pregunta nunca: sin estas reglas bloquea en silencio.
+  ;  - UDP en cualquier puerto: la conexión por internet (HyperDHT) usa un puerto al azar para abrirse paso por los
+  ;    routers, y el otro equipo tiene que poder llegar a él. Incluye el descubrimiento en la red local (47601).
+  ;  - TCP 47600: conexión directa en la red local.
+  ; Todo lo que entra se autentica y va cifrado; estas reglas no abren nada a otros programas.
   nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${PRODUCT_NAME}"'
   Pop $R0
-  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${PRODUCT_NAME}" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=TCP localport=47600 profile=private,domain'
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${PRODUCT_NAME}" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=TCP localport=47600 profile=any'
   Pop $R0
-  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${PRODUCT_NAME}" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=UDP localport=47601 profile=private,domain'
+  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${PRODUCT_NAME}" dir=in action=allow program="$INSTDIR\${APP_EXECUTABLE_FILENAME}" protocol=UDP profile=any'
   Pop $R0
 
   nsExec::Exec '"$SYSDIR\sc.exe" start ${SERVICE}'

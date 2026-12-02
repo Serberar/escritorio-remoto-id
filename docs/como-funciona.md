@@ -49,6 +49,7 @@ flowchart LR
 - Al conectar se prueban a la vez la red local (anuncios UDP firmados con HMAC), la última dirección conocida e internet con [HyperDHT](https://github.com/holepunchto/hyperdht), que ayuda a los routers a abrirse paso (UDP hole punching). Gana la primera vía que responda.
 - Canal: X25519 efímero, firmado con las claves de los dos equipos, y AES-256-GCM. La red distribuida solo ve la presentación.
 - **Cuándo no conecta por internet**: si una red bloquea UDP o las dos tienen NAT simétrico. No hay servidor de retransmisión (aplazado).
+- **Firewall de Windows**: como servicio, Windows no pregunta nunca y bloquearía en silencio. El instalador abre, solo para el programa y en cualquier tipo de red (también las marcadas como "públicas"), UDP en cualquier puerto (la conexión por internet usa uno al azar) y TCP 47600 (red local). El portable, como programa del usuario, lo pregunta Windows la primera vez.
 
 ## Autenticación
 
